@@ -31,13 +31,13 @@ Entry format:
 - Record:
   - **Atlas program:** atap PRs [#2](https://github.com/garywelz/atap/pull/2) (data format, protocol, inventory, ledger), [#3](https://github.com/garywelz/atap/pull/3) (legacy archive), [#4](https://github.com/garywelz/atap/pull/4) and [#5](https://github.com/garywelz/atap/pull/5) (Gary's decisions), [#6](https://github.com/garywelz/atap/pull/6) (profile tools). All merged.
   - **Partners:** atap PR [#7](https://github.com/garywelz/atap/pull/7) (open, under Codex's cross-review).
-  - **Suite record:** this PR (`AGENT_ROLES.md` v2.10, *External AI partners*).
+  - **Suite record:** copernicus-web #255 (`AGENT_ROLES.md` v2.10, *External AI partners*).
 - Affects: everyone working on ATAP, and any engine that may add non-Claude partners
 - Summary:
   - **Atlas program.** ATAP now encodes proofs freshly under one JSON standard. Its existing Mermaid graphs are archived unchanged as legacy records.
   - **Exploration first.** The waist test is a pre-registered *exploratory* case series, with a confirmatory replication on unseen proofs planned for Phase 2. See the atap ledger, [L-013](https://github.com/garywelz/atap/blob/main/docs/atlas/DISCOVERY_LEDGER.md#l-013--the-waist-test-is-an-exploratory-case-series-not-a-confirmatory-test).
   - **New partners.** ChatGPT and OpenAI Codex join Claude (chat), Claude Code and Cursor on atap. GitHub Issues are the message board, every PR is cross-reviewed by another partner, and Gary approves all merges. The partners and lanes are in atap's `AGENTS.md` (PR #7); the suite-level rule is `AGENT_ROLES.md` v2.10. Cursor's lane is unchanged.
-- Waiting on: Gary and Codex, to merge atap PR #7 after Codex re-checks its blocking finding (public-repo blinding). Then Gary, for the merge line on this PR, which comes after atap #7.
+- Waiting on: Gary and Codex, to merge atap PR #7 after Codex re-checks its blocking finding (public-repo blinding). Then Gary, for the merge line on copernicus-web #255, which comes after atap #7.
 
 ## 055 — 2026-11-20 — Shared prompt text carried one episode's facts; the public bucket lets anyone list it
 

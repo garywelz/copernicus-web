@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.10 — November 30, 2026 (adopted on merge of the PR that adds it)
+**Version:** 2.10 — November 30, 2026 (adopted on merge of #255)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
@@ -517,8 +517,8 @@ silently.
   partners (ChatGPT and OpenAI Codex at present) with Gary's approval. These partners follow
   the engine's `AGENTS.md`; GitHub stays the record of truth; Gary approves all merges; a
   partner with repo access is never a blind encoder. atap is the first engine to do so (atap
-  PR #7), and Cursor's lane is unchanged. Adopted when the PR that adds it merges, which must
-  come after atap PR #7 merges. See `governance/BULLETIN.md` entry 056.
+  PR #7), and Cursor's lane is unchanged. Adopted when #255 merges, which must come after
+  atap PR #7 merges. See `governance/BULLETIN.md` entry 056.
 - **v2.9** (2026-10-20) — Shared context contract point 6: the Engine Onboarding form is
   recorded as a second reviewed channel for collaborators, alongside issues and pull
   requests; changes are still applied only by Gary's agents after Gary's approval (point 7
