@@ -197,6 +197,7 @@ def test_a_number_rounded_to_the_places_spoken_passes_and_one_cut_short_or_put_a
                    registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
     assert rg.check_numbers(script_of("The bound is approximately seven point one zero three."), rn) == []
     assert rg.check_numbers(script_of("The bound is about seven point one."), rn) == []
+    assert rg.check_numbers(script_of("The bound is seven point one."), rn) == []                              # places spoken: rounding needs no hedge
     assert rg.check_numbers(script_of("At least sixty-seven point three percent are simple."), rn) == []     # 67.25 rounds half up to 67.3
     cut = rg.check_numbers(script_of("It fell to approximately seven point one zero one eight."), rn)        # 7.1018... rounds to 7.1019
     assert [v["number"] for v in cut] == ["seven point one zero one eight"]
@@ -420,3 +421,21 @@ def test_the_referee_reads_the_final_text_before_any_speech_is_requested_and_a_h
     assert final_checks < referee_call < hold < first_speech
     assert "'error_type': 'referee_hold'} if type(e).__name__ == 'RefereeHold'" in src
     assert "'held_script': content['script']" in src[referee_call:hold]
+
+
+def test_a_whole_number_for_a_decimal_needs_about_or_a_true_bound():
+    # a source with no other numbers near these (no "two thirds" in a title, which is 66.67 percent, and no "paper 7")
+    rn = make_run([preprint(title="Simple zeros on the critical line", n=1, text="At least 67.25% are simple and on the critical line, and the bound is 7.103205334137."),
+                   registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
+    nums = lambda line: [v["number"] for v in rg.check_numbers(script_of(line), rn)]
+    assert nums("Sixty-seven percent are simple.") == ["sixty seven percent"]                    # bare whole number for 67.25: refused
+    assert nums("More than sixty-seven percent are simple.") == []                              # 67 < 67.25 < 68
+    assert nums("About sixty-seven percent are simple.") == []
+    assert nums("Roughly sixty-seven percent are simple.") == []
+    assert nums("Approximately sixty-seven percent are simple.") == []
+    assert nums("Less than sixty-eight percent are simple.") == []                              # 67 < 67.25 < 68
+    assert nums("Less than sixty-seven percent are simple.") == ["sixty seven percent"]         # false: 67.25 is not below 67
+    assert nums("More than sixty-eight percent are simple.") == ["sixty eight percent"]         # false
+    assert nums("About sixty-eight percent are simple.") == ["sixty eight percent"]             # 67.25 rounds to 67
+    assert nums("The bound is about seven.") == [] and nums("The bound is seven.") == ["seven"]
+    assert nums("More than seven, and less than eight.") == []

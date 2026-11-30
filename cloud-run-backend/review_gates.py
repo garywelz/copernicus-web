@@ -9,6 +9,10 @@
                  to the decimal places spoken ("seven point one zero three" for 7.103205334137, rounding half up). A number cut short
                  ("seven point one zero one eight" for 7.101862832357, which rounds to 7.1019) or approximated in another form ("one in
                  five" for 19%) is a different number and is refused (Gary, 2026-11-30).
+                 A WHOLE number spoken for a source's decimal value passes only when the script says so (Gary, 2026-11-30): after
+                 "about", "roughly" or "approximately" it must be the value rounded; "more than X" needs a source value just above X
+                 (X < value < X + 1), "less than X" one just below (X - 1 < value < X). A bare whole number for a decimal fails:
+                 "sixty-seven percent" for 67.25% fails, "more than sixty-seven percent" and "about sixty-seven percent" pass.
   tier           1: voiced, then reviewed. 2: any Anthropic or Claude result, and any list holding a public statement or a verification
                  record - Gary reads the provenance paragraph before voicing. Tier 3 (the Millennium-claims cluster) is Gary's call and is
                  never inferred here.
@@ -125,11 +129,39 @@ def _round_half_up(v: Fraction, places: int) -> Fraction:
 
 
 def rounds_to(spoken: Fraction, places: Optional[int], have: Set[Fraction]) -> bool:
-    """Whether a source value, rounded half up to the decimal places spoken, is the spoken number. A fraction ("two thirds") has no places
-    and is matched exactly; a source value that already has no more places than were spoken is an exact match, handled by the caller."""
-    if places is None:
+    """Whether a source value, rounded half up to the decimal places spoken (one or more), is the spoken number. A fraction ("two thirds")
+    has no places and is matched exactly, by the caller; a whole number is judged by `whole_number_passes`."""
+    if not places:
         return False
-    return any(_round_half_up(s, places) == spoken for s in have if s.denominator != 1 or places > 0)
+    return any(_round_half_up(s, places) == spoken for s in have)
+
+
+_APPROX = re.compile(r"\b(?:about|roughly|approximately)\s+$")
+_MORE = re.compile(r"\bmore\s+than\s+$")
+_LESS = re.compile(r"\b(?:less|fewer)\s+than\s+$")
+
+
+def qualifier(sentence: str, surface: str) -> Optional[str]:
+    """'approx', 'more' or 'less' when the words just before the number say so; None for a bare number."""
+    flat = re.sub(r"\s+", " ", (sentence or "").lower().replace("-", " "))
+    at = flat.find(surface.lower())
+    if at < 0:
+        return None
+    before = flat[:at]
+    return "approx" if _APPROX.search(before) else "more" if _MORE.search(before) else "less" if _LESS.search(before) else None
+
+
+def whole_number_passes(spoken: Fraction, qual: Optional[str], have: Set[Fraction]) -> bool:
+    """A whole number spoken for a decimal value: rounded after about/roughly/approximately, or the bound "more than" / "less than" states,
+    against a value within one unit of it. A bare whole number for a decimal is refused."""
+    decimals = [s for s in have if s.denominator != 1]
+    if qual == "approx":
+        return any(_round_half_up(s, 0) == spoken for s in decimals)
+    if qual == "more":
+        return any(spoken < s < spoken + 1 for s in decimals)
+    if qual == "less":
+        return any(spoken - 1 < s < spoken for s in decimals)
+    return False
 
 
 # A registry abstract loses its superscripts: "3 × 10^7" arrives as "3 × 107" and "10^8-fold" as "108-fold". A source's 10k after a times sign,
@@ -187,14 +219,17 @@ def check_numbers(script: str, run) -> List[Dict[str, Any]]:
             want = v / 100 if pct else v
             if v in have or want in have or rounds_to(v, places, have):
                 continue
+            if places == 0 and whole_number_passes(v, qualifier(s, surface), have):
+                continue
             key = (surface, s)
             if key in seen:
                 continue
             seen.add(key)
             out.append({"check": "numbers", "kind": "number_not_in_sources", "sentence": s, "number": surface,
                         "message": f"The number \"{surface}\" is not stated in any listed source: \"{s[:220]}\". Use the number as a source "
-                                   "gives it, or rounded correctly to the places you say, or leave it out. A number cut short, or put another way "
-                                   "(\"one in five\" for 19%), counts as a different number."})
+                                   "gives it, or rounded correctly to the places you say, or leave it out. A whole number for a decimal needs "
+                                   "\"about\", \"roughly\" or \"approximately\", or a true \"more than\" / \"less than\". A number cut short, or put "
+                                   "another way (\"one in five\" for 19%), counts as a different number."})
     return out
 
 
