@@ -13,7 +13,7 @@ A source list is what Gary approves before anything is generated. Each item has 
                   on a personal site, an institute's page), confirmed by a guarded fetch and pinned by the SHA-256 of the bytes
                   (curated_statement). Not a paper and not peer reviewed; its date is recorded with the source that gives it
   verification_record a third party's statement that it checked an artefact (a Lean certification, say), pinned the same way and tied to
-                  the listed item it checked. It reports a check; it never upgrades the status of the claim it checked (BULLETIN 056)
+                  the listed item it checked. It reports a check; it never upgrades the status of the claim it checked (BULLETIN 057)
   commentary      any other web address; it can only be retrieved, never confirmed, and retrieval is not built yet (C4), so an
                   item of this class is held as pending and blocks approval until Gary removes it
 

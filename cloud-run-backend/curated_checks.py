@@ -110,7 +110,7 @@ _FORBIDDEN = [
     ("machine-checked", re.compile(r"\bmachine[- ]checked\b", re.I)),
     ("verified", re.compile(r"\bverified\b", re.I)),
     ("proved", re.compile(r"\bproved\b|\bproven\b", re.I)),
-    # A verification record "certifies"; the episode never does (BULLETIN 056): a record never upgrades the claim it checked.
+    # A verification record "certifies"; the episode never does (BULLETIN 057): a record never upgrades the claim it checked.
     ("certified", re.compile(r"\bcertified\b", re.I)),
     ("confirmed correct", re.compile(r"\bconfirmed (?:to be )?correct\b|\bproof is correct\b|\bis correct\b.{0,20}\bproof\b", re.I)),
 ]

@@ -1,4 +1,4 @@
-"""The December review gates (Gary's design of 2026-11-29): the public-statement and verification-record classes (BULLETIN 056) with their fixed
+"""The December review gates (Gary's design of 2026-11-29): the public-statement and verification-record classes (BULLETIN 057) with their fixed
 status lines, dated lines for live claims, the title-status check, the numbers-in-sources check, the attributed-quote exception for banned
 phrases, the copying check over abstracts and attached text, the hostile referee, the provenance card and the review packet. Offline throughout:
 every fetch and every model call is faked."""

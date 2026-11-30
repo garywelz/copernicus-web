@@ -130,7 +130,7 @@ class SetCheckedBy(BaseModel):
 
 
 class AddPublicStatement(BaseModel):
-    """A public statement (BULLETIN 056): an announcement by the people who made a claim, released outside any journal or preprint server, at a
+    """A public statement (BULLETIN 057): an announcement by the people who made a claim, released outside any journal or preprint server, at a
     stable https address. Confirmed by a guarded fetch and pinned by the SHA-256 of the bytes (curated_statement)."""
     url: str = Field(..., min_length=1, max_length=500)
     title: str = Field(..., min_length=1, max_length=300)            # a short descriptive title; the record says whether the document carries it
@@ -141,7 +141,7 @@ class AddPublicStatement(BaseModel):
 
 
 class AddVerificationRecord(AddPublicStatement):
-    """A verification record (BULLETIN 056): a third party's statement that it checked an artefact, tied to the listed item it checked."""
+    """A verification record (BULLETIN 057): a third party's statement that it checked an artefact, tied to the listed item it checked."""
     checks_item_id: str = Field(..., min_length=1, max_length=64)
     what_checked: str = Field(..., min_length=1, max_length=200)
     checked_by: str = Field(..., min_length=1, max_length=120)

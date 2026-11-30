@@ -464,7 +464,7 @@ async def override_class(list_id: str, item_id: str, body: OverrideItemClass):
     return _mutate(list_id, apply)
 
 
-# --- public statements and verification records (BULLETIN 056) ---------------------------------------------------------------------------
+# --- public statements and verification records (BULLETIN 057) ---------------------------------------------------------------------------
 async def _add_statement(list_id: str, cls: str, body) -> Dict[str, Any]:
     import curated_statement as cst
     _require_db()

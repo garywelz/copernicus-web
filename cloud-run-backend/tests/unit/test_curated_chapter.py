@@ -219,3 +219,14 @@ def test_a_chapter_is_not_commentary():
     run = run_of(base_items() + [item])
     assert run.commentary_pids() == [] or item["item_id"] not in [i for i in run.commentary_pids()]
     assert item["class"] != cs.COMMENTARY
+
+
+def test_a_named_chapter_is_listed_in_the_references_under_its_own_heading():
+    # ever-math-260021 went out with Dauben's chapter named in the script and missing from its References: the section was built for every
+    # class but this one.
+    items = base_items() + [chapter_item()]
+    run = cm.CuratedRun.from_list_doc(approved_doc(items), private_texts=PRIVATE, topic="Marx and the calculus")
+    pid = run.pids[items[-1]["item_id"]]
+    text = cm.build_sources(run, run.confirmed_papers(), [pid])
+    assert "### Chapters in scholarly books (not peer-reviewed journal articles)" in text
+    assert TITLE.split(".")[0] in text and "Dauben" in text

@@ -58,7 +58,7 @@ def clause_for(item: Dict[str, Any], status: str) -> Optional[str]:
     klass = item.get("class")
     if klass in (cs.COMMENTARY, cs.PEER_REVIEWED):
         return None
-    # The two classes that are not papers (BULLETIN 056). Their lines are Gary's, word for word; the second sentence of each is `follow_for`.
+    # The two classes that are not papers (BULLETIN 057). Their lines are Gary's, word for word; the second sentence of each is `follow_for`.
     if klass == cs.PUBLIC_STATEMENT:
         return PUBLIC_STATEMENT_CLAUSE
     if klass == cs.VERIFICATION_RECORD:

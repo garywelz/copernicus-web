@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.9 — October 20, 2026 (adopted on merge of #139)
+**Version:** 2.10.1 — November 30, 2026 (adopted on merge of #256; 2.10 adopted on merge of #255)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
@@ -33,6 +33,8 @@ does best.
 | **Cursor** | Coding and task agent | Full codebase indexing, multi-file edits, SSH to Jetson, cron deployment, complex git operations, pipeline debugging. Gary's primary coding tool at present. |
 | **Cursor Projects** (coordinator) | Long-running coding work **(evaluating)** | Cursor's lane at a larger unit of work: a cloud coordinator that plans, delegates to subagents, holds context across sessions, and can run recurring work. One Project each for `atap`, `glmp`, `copernicus-web`, `tdap`. See *Cursor Projects* below. |
 | **Claude Code** | Publishing / quality agent **(evaluating)** | Autonomous file reading, targeted single-file edits, HuggingFace deployment, GCS uploads; finds deployment patterns autonomously. Currently the least-utilized tool and under active evaluation for a broader role (see below). |
+| **ChatGPT** | External AI partner: design and mathematics review | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
+| **OpenAI Codex** | External AI partner: independent code review; tasks Gary assigns | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
 
 ### Gary + Claude Chat: the decision loop
 High-level decisions — architecture, scope, publication strategy, what to build next —
@@ -119,6 +121,22 @@ the Cursor / Claude Code boundary above still applies.
   does not bind anyone until written back to GitHub (see *Shared context contract*).
 - Usage is metered. Cursor's spend limit is account-wide, not per Project; Gary sets it
   in the Cursor dashboard's Spending tab.
+
+### External AI partners
+Added v2.10. An engine may add **non-Claude AI partners** with Gary's approval. At present
+these are **ChatGPT** and **OpenAI Codex**.
+
+- **Engine rules apply.** Such partners follow that engine's `AGENTS.md`. Their lanes there
+  are engine-specific, and this document still governs suite-wide lanes and wins where the
+  two conflict.
+- **GitHub stays the record of truth.** Partners work through Issues and draft PRs, not
+  private context (*Shared context contract* below).
+- **Gary approves all merges.** Suite rule 19 applies to every partner.
+- **Blinding.** A partner with repo access is **never a blind encoder**. Where an engine's
+  data is public, blinding also restricts retrieval (see the engine's protocol).
+
+**atap is the first engine to do so** (2026-11-30; atap PR #7, `AGENTS.md` "Partners and
+lanes"). **Cursor's existing lane is unchanged.**
 
 ---
 
@@ -497,6 +515,16 @@ silently.
 ---
 
 ## Change log
+- **v2.10.1** (2026-11-30) — Added ChatGPT (design and mathematics review) and OpenAI Codex
+  (independent code review; tasks Gary assigns) to *The agents* table, consistent with
+  *External AI partners* (v2.10). No rule changes. This completes the suite roster that
+  Codex's review of atap PR #7 noted was missing.
+- **v2.10** (2026-11-30) — Added *External AI partners*. Engines may add non-Claude
+  partners (ChatGPT and OpenAI Codex at present) with Gary's approval. These partners follow
+  the engine's `AGENTS.md`; GitHub stays the record of truth; Gary approves all merges; a
+  partner with repo access is never a blind encoder. atap is the first engine to do so (atap
+  PR #7), and Cursor's lane is unchanged. Adopted when #255 merges, which must come after
+  atap PR #7 merges. See `governance/BULLETIN.md` entry 056.
 - **v2.9** (2026-10-20) — Shared context contract point 6: the Engine Onboarding form is
   recorded as a second reviewed channel for collaborators, alongside issues and pull
   requests; changes are still applied only by Gary's agents after Gary's approval (point 7

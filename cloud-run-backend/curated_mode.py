@@ -295,7 +295,7 @@ class CuratedRun:
 
     def status_of(self, item: Dict[str, Any]) -> Optional[str]:
         """The result status of a company release (design §4), and of a public statement, whose claim is always unverified: a verification
-        record that checked it never upgrades it (BULLETIN 056). None for every other class. Missing means unverified: the safe default."""
+        record that checked it never upgrades it (BULLETIN 057). None for every other class. Missing means unverified: the safe default."""
         if item.get("class") == cs.PUBLIC_STATEMENT:
             return cc.STATUS_UNVERIFIED
         if item.get("class") != cs.COMPANY_RELEASE:
@@ -425,7 +425,7 @@ class CuratedRun:
                 lines.append("- Every sentence that mentions a WITHDRAWN manuscript must say it was withdrawn. Never present it as a standing result.")
         records = [i for i in self.items if i["class"] == cs.VERIFICATION_RECORD]
         if records:
-            lines += ["", "**VERIFICATION RECORDS (BULLETIN 056):**"]
+            lines += ["", "**VERIFICATION RECORDS (BULLETIN 057):**"]
             for i in records:
                 checked = by_id.get((i.get("confirmation") or {}).get("checks_item_id") or "")
                 target = f"[{self.pids[checked['item_id']]}]" if checked else "the claim it names"
@@ -616,7 +616,10 @@ def build_sources(run: CuratedRun, confirmed: Sequence["pc.ConfirmedPaper"], nam
     named = [c.pid for c in confirmed if c.pid in wanted and (item_by_pid[c.pid]["class"] == cs.COMMENTARY or c.pid in set(named_pids))]
     parts: List[str] = []
     withdrawn = [p for p in named if run.status_of(item_by_pid[p]) == cc.STATUS_WITHDRAWN]
-    for cls in (cs.PEER_REVIEWED, cs.PREPRINT, cs.COMPANY_RELEASE, cs.PUBLIC_STATEMENT, cs.VERIFICATION_RECORD, cs.COMMENTARY):
+    # A chapter in a scholarly book has its own heading. It was missing from this loop, so a named chapter was never listed: ever-math-260021
+    # went out without Dauben's 1988 chapter in its References (found 2026-11-30).
+    for cls in (cs.PEER_REVIEWED, cs.PREPRINT, cs.SCHOLARLY_CHAPTER, cs.COMPANY_RELEASE, cs.PUBLIC_STATEMENT, cs.VERIFICATION_RECORD,
+                cs.COMMENTARY):
         pids = [p for p in named if item_by_pid[p]["class"] == cls and p not in withdrawn]
         if not pids:
             continue

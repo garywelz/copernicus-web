@@ -1,4 +1,4 @@
-"""Two source classes that are not papers (BULLETIN 056): a PUBLIC STATEMENT and a VERIFICATION RECORD.
+"""Two source classes that are not papers (BULLETIN 057): a PUBLIC STATEMENT and a VERIFICATION RECORD.
 
   public_statement     an announcement by the person or people who made a claim, released outside any journal or preprint server: a PDF on a
                        personal site, an institute's page, a signed declaration. Not a paper, not peer reviewed.
