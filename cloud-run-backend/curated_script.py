@@ -808,6 +808,10 @@ def collect_violations(naming=None, attribution=None, notation: Sequence[str] = 
         elif k == "company_release_not_labelled":
             out.append({"check": "class_label", "kind": k, "find": None, "section": "claims",
                         "message": "A named company release must be said not to have been peer reviewed, the first time it is mentioned."})
+        elif v.get("message"):
+            # Checks added later (review_gates: numbers) and any check that says in its own words what to do: passed on as written.
+            out.append({"check": v.get("check") or "curated", "kind": k, "find": v.get("sentence") or v.get("quote"), "raw": v,
+                        "message": v["message"]})
     return out
 
 

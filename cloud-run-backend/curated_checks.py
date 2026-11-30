@@ -99,6 +99,7 @@ _ATTRIBUTION = re.compile(r"\b(?:openai|the (?:company|authors|manuscript|paper)
 # plural who report ("experts say", "mathematicians told Nature"). The name must be capitalised (this pattern is case-sensitive), so a lower-case
 # "the proof says" is not an attribution; it only moves the claim onto someone else, it never lets the episode's own voice say "verified".
 _REPORT_VERB = (r"(?:reports?|reported|reporting|says?|said|writes?|wrote|notes?|noted|states?|stated|claims?|claimed|told|argues?|argued|"
+                r"certif(?:y|ies|ied)|announces?|announced|"
                 r"adds?|added|explains?|explained|describes?|described|calls?|called|quotes?|quoted)")
 _ATTRIBUTION_NAMED = re.compile(
     rf"(?-i:\b[A-Z][\w'’.\-]*(?:\s+(?:of|the|and|&|[A-Z][\w'’.\-]*)){{0,4}})\s+{_REPORT_VERB}\b"
@@ -109,6 +110,8 @@ _FORBIDDEN = [
     ("machine-checked", re.compile(r"\bmachine[- ]checked\b", re.I)),
     ("verified", re.compile(r"\bverified\b", re.I)),
     ("proved", re.compile(r"\bproved\b|\bproven\b", re.I)),
+    # A verification record "certifies"; the episode never does (BULLETIN 057): a record never upgrades the claim it checked.
+    ("certified", re.compile(r"\bcertified\b", re.I)),
     ("confirmed correct", re.compile(r"\bconfirmed (?:to be )?correct\b|\bproof is correct\b|\bis correct\b.{0,20}\bproof\b", re.I)),
 ]
 _LEAN_CUE = re.compile(r"\blean\b|formaliz|formalis", re.I)
@@ -177,7 +180,13 @@ def _title_covers(run: Sequence[str], titles: Sequence[Sequence[str]], n: int) -
     two words, and was refused as copying until this (2026-11-25). A title with eight or more copied words beside it is still a copy."""
     for t in titles:
         k = len(t)
-        if not k or k > len(run):
+        if not k:
+            continue
+        # A run that lies wholly inside a listed title is part of the title said aloud ("the irrationality measure of pi is at most 7"),
+        # however much of it there is: naming, not copying.
+        if len(run) <= k and any(tuple(t[s:s + len(run)]) == tuple(run) for s in range(k - len(run) + 1)):
+            return True
+        if k > len(run):
             continue
         for s in range(len(run) - k + 1):
             if tuple(run[s:s + k]) == tuple(t) and len(run) - k < n:

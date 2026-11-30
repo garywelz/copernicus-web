@@ -212,7 +212,8 @@ async def recheck_web_releases(items: List[Dict[str, Any]], fetch=None) -> List[
     openai_math_status.recheck_items. `current` is 'unreadable' when nothing is known (the command then exits 3)."""
     rows = []
     for it in items:
-        if not is_web_release(it):
+        # A public statement and a verification record are pinned the same way (curated_statement), so they are re-checked the same way.
+        if not (is_web_release(it) or it.get("class") in cs.STATEMENT_CLASSES):
             continue
         c = it.get("confirmation") or {}
         pinned = c.get("sha256") or ""

@@ -464,13 +464,19 @@ class Router:
         if not scope:
             return False, ""
         for i in scope:
-            if i["class"] not in (cs.PREPRINT, cs.COMPANY_RELEASE):
+            if i["class"] not in (cs.PREPRINT, cs.COMPANY_RELEASE) + cs.STATEMENT_CLASSES:
                 return False, ""                            # a peer-reviewed item is not "not peer reviewed"; judge it as content
         allowed = set(_STATUS_VOCAB)
+        import status_sentences
         for i in self.run.items:
             allowed |= set(cc.words(i.get("title") or ""))
             for a in (i.get("authors") or []):
                 allowed |= set(cc.words(a))
+            # The words of the status line the code writes for this source (a statement's or a record's fixed line, with its date and
+            # checker) are status words for it, not a finding.
+            if i["class"] in cs.STATEMENT_CLASSES or i["class"] == cs.COMPANY_RELEASE:
+                st = self.run.status_of(i)
+                allowed |= set(cc.words((status_sentences.clause_for(i, st) or "") + " " + (status_sentences.follow_for(i) or "")))
         extra = [w for w in cc.words(sentence) if _depossess(w) not in allowed and w not in allowed and not w.isdigit()]
         if extra:
             return False, ""

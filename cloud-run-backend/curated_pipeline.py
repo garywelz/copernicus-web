@@ -58,6 +58,11 @@ class CuratedGeneration:
     model_calls: Dict[str, int] = field(default_factory=dict)
 
 
+def quote_sources(run) -> List[str]:
+    """The texts a quotation in a script may come from (script_style's attributed-quote exception): every listed source's own text."""
+    return [t for t in run.source_texts().values() if t]
+
+
 def commentary_inputs(run) -> List[Dict[str, Any]]:
     out = []
     for i in run.items:
@@ -161,7 +166,7 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
         naming.violations, exempted = csr.exempt_naming(naming.violations, run, script)     # only a name used as a reporting attribution
         state["naming"] = naming
         bad_notation = notation_problems(script, "")
-        banned = banned_phrase_hits(script, "")
+        banned = banned_phrase_hits(script, "", quote_sources=quote_sources(run))
         greetings = greeting_hits(script)
         read_aloud = read_aloud_sentences(script, request.topic)
         missing_cov = missing_coverage_statements(script, uncovered)
@@ -205,7 +210,8 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
     description_fallback = f"This episode looks at {request.topic}. The sources are listed under References."
 
     async def validate(title: str, description: str) -> List[str]:
-        problems = [f"banned wording \"{h['matched']}\": {h['sentence']}" for h in banned_phrase_hits("", description)]
+        problems = [f"banned wording \"{h['matched']}\": {h['sentence']}" for h in banned_phrase_hits("", description, quote_sources=quote_sources(run))]
+        problems += [v["message"] for v in run.title_checks(title)]
         problems += [f"notation that cannot be read aloud: {p}" for p in notation_problems("", description)]
         problems += [f"status wording \"{v['term']}\": {v['sentence']}" for v in cc.check_status_wording(description, run.results()) if v["kind"] == "forbidden_term"]
         naming = await model_call("naming_check", lambda: check_naming(script, description, confirmed, check_counted, topic=request.topic))
@@ -320,7 +326,7 @@ async def check_supplied_script(request, research_context, check_llm: csr.LlmCal
     naming.named_pids = [c.pid for c in confirmed if any(c.pid in p.named_pids for p in passes)]
     naming.mentions = [m for p in passes for m in p.mentions]
     bad_notation = notation_problems(script, "")
-    banned = banned_phrase_hits(script, "")
+    banned = banned_phrase_hits(script, "", quote_sources=quote_sources(run))
     greetings = greeting_hits(script)
     read_aloud = read_aloud_sentences(script, request.topic)
     missing_cov = missing_coverage_statements(script, uncovered)
@@ -350,13 +356,15 @@ async def check_supplied_script(request, research_context, check_llm: csr.LlmCal
         violations.append({"check": "length", "kind": "too_short", "find": None, "message": f"The script has {words} words; the least for this duration is {min_words}."})
     for p in fmt:
         violations.append({"check": "format", "kind": "line_format", "find": None, "message": p})
+    for v in run.title_checks(title or run.title or ""):
+        violations.append({"check": v["check"], "kind": v["kind"], "find": v["sentence"], "message": v["message"]})
     result = SuppliedCheck(passed=not violations, words=words, min_words=min_words, max_words=max_words, format_problems=fmt, violations=violations,
                            entry=entry, naming_result=naming, model_calls=calls, attribution=attribution)
     if result.passed and with_metadata:
         description_fallback = f"This episode looks at {request.topic}. The sources are listed under References."
 
         async def validate(t: str, description: str) -> List[str]:
-            problems = [f"banned wording \"{h['matched']}\": {h['sentence']}" for h in banned_phrase_hits("", description)]
+            problems = [f"banned wording \"{h['matched']}\": {h['sentence']}" for h in banned_phrase_hits("", description, quote_sources=quote_sources(run))]
             problems += [f"notation that cannot be read aloud: {p}" for p in notation_problems("", description)]
             problems += [f"status wording \"{v['term']}\": {v['sentence']}" for v in cc.check_status_wording(description, run.results()) if v["kind"] == "forbidden_term"]
             n2 = await model_call(lambda: check_naming(script, description, confirmed, counted, topic=request.topic))

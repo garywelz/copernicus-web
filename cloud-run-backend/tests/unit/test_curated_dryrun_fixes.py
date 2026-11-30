@@ -158,7 +158,7 @@ def test_a_title_or_a_year_in_a_mention_is_never_exempt_in_the_pipeline():
     with pytest.raises(csr.ScriptRepairFailed) as e:
         generate(Stubborn({"reaction": filler(PLAN[3], line="EXPERT: Maksym Radziwill said in his 2021 paper that the proofs need careful reading."), "claims": LABEL}),
                  MentionChecker("Maksym Radziwill", mention, notes=NAMED_NOTES))
-    assert {v["kind"] for v in e.value.violations} == {"unlisted_work"}
+    assert {v["kind"] for v in e.value.violations} == {"unlisted_work", "number_not_in_sources"}      # "2021" is in no listed source
 
 
 def test_the_final_text_check_applies_the_same_exemption_in_the_curated_mode_only(monkeypatch):
@@ -180,7 +180,7 @@ def test_the_final_text_check_applies_the_same_exemption_in_the_curated_mode_onl
     service = svc.PodcastGenerationService()
     req = REQUEST.__class__(topic="t", duration="1-2 minutes")
     script = "HOST: " + " ".join(["word"] * 150) + " Maksym Radziwill said the proofs need careful reading."
-    content = {"title": "T", "script": script, "description": "Body.", "papers_named": []}
+    content = {"title": "Is it true?", "script": script, "description": "Body.", "papers_named": []}
     ctx = context()
     ctx.curated.reporting_text = REPORTING
     run(service._verify_final_text(dict(content), req, ctx, "k", "job-a"))                       # exempt: passes

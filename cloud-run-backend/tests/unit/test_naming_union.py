@@ -33,7 +33,7 @@ def sequence(monkeypatch, passes):
 def built(ctx, named):
     """What the job holds just before the final check: the content before the References were built, and the content after they were built from `named`."""
     service = svc.PodcastGenerationService()
-    pre = {"title": "A title that is long enough", "script": padded(CLEAN), "description": "Intro.\n\n## References\n\n- invented line\n"}
+    pre = {"title": "Is a title long enough?", "script": padded(CLEAN), "description": "Intro.\n\n## References\n\n- invented line\n"}
     content = copy.deepcopy(pre)
     naming_result = SimpleNamespace(named_pids=list(named))
     metrics = service._finalize_content(content, REQ, ctx, naming_result)

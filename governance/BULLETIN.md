@@ -25,6 +25,28 @@ Entry format:
 
 ---
 
+## 057 — 2026-11-30 — Two source classes that are not papers: a public statement and a verification record
+
+- From: Gary
+- Record: copernicus-web PR (feature/review-gates): `cloud-run-backend/curated_statement.py`, `cloud-run-backend/status_sentences.py`, `cloud-run-backend/review_gates.py`
+- Affects: everyone building curated lists and scripts, and every agent that writes or checks an episode
+- Summary: A *public statement* is an announcement by the person or people who made a claim,
+  released outside any journal or preprint server (a PDF on a personal site, an
+  institute's page, a signed declaration). Its fixed status line: "This is a public
+  statement by its author or authors, not a paper, and it has not been peer reviewed. The
+  date, [date], is as given by [source]." A *verification record* is a third party's
+  statement that it checked an artefact, tied to the listed item it checked. Its fixed
+  status line: "This is a verification record, dated [date]: it reports a check of [what
+  was checked] by [whom]. It is not a review of a written proof, and it is not peer
+  review." Both are pinned by the SHA-256 of the fetched bytes and re-checked on release
+  day. A record never upgrades the status of the claim it checked: that claim keeps its
+  own line, and the episode's own voice never calls it proved, verified or certified. A
+  list holding either class is always Tier 2: Gary reads its provenance paragraph before
+  anything is voiced. Examples: the Lean FRO and Mathlib Initiative statement of
+  2026-11-21 is a verification record; Alpöge's remark.pdf, Clay's Riemann Hypothesis
+  page and the Fields Medalists' declaration are public statements.
+- Waiting on: Gary, for the merge line on the PR; then the zeta list (107d278c) takes the
+  three statements and the long-form window.
 ## 056 — 2026-11-30 — ATAP's proof-graph atlas: exploration first; ChatGPT and OpenAI Codex join ATAP as partners
 
 - From: Claude Code (Core lane), at Gary's direction

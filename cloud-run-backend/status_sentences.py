@@ -58,6 +58,13 @@ def clause_for(item: Dict[str, Any], status: str) -> Optional[str]:
     klass = item.get("class")
     if klass in (cs.COMMENTARY, cs.PEER_REVIEWED):
         return None
+    # The two classes that are not papers (BULLETIN 057). Their lines are Gary's, word for word; the second sentence of each is `follow_for`.
+    if klass == cs.PUBLIC_STATEMENT:
+        return PUBLIC_STATEMENT_CLAUSE
+    if klass == cs.VERIFICATION_RECORD:
+        c = item.get("confirmation") or {}
+        return (f"a verification record, dated {_readable(c.get('date') or item.get('date'))}: it reports a check of "
+                f"{c.get('what_checked') or 'an artefact'} by {c.get('checked_by') or 'an unnamed checker'}")
     # The clause is the PREDICATE alone, with no subject and no word order imposed, so the writer may put the title first ("X has not been
     # peer reviewed...") or the company first ("OpenAI's manuscript X, which has not been peer reviewed..."). Both forms carry the code's
     # words unchanged; only the arrangement is the writer's.
@@ -72,12 +79,49 @@ def clause_for(item: Dict[str, Any], status: str) -> Optional[str]:
         if status == cc.STATUS_WITHDRAWN:
             when = _withdrawal_date(item)
             return f"withdrawn by {company}{f' on {when}' if when else ''}"
+        # A live claim: its status can change after the episode is voiced, so the line says when it was last established. A withdrawal is
+        # a settled fact with its own date and gets none.
         if status == cc.STATUS_HAS_LEAN:
             return (f"has not been peer reviewed, and {company}'s catalogue lists a Lean formalization for it with its review status "
-                    f"unchecked")
+                    f"unchecked") + _as_of(item)
         if status == cc.STATUS_CHECKED:
-            return f"has not been peer reviewed, and a cited source reports that it was checked"
-        return "has not been peer reviewed or independently checked"
+            return f"has not been peer reviewed, and a cited source reports that it was checked" + _as_of(item)
+        return "has not been peer reviewed or independently checked" + _as_of(item)
+    return None
+
+
+PUBLIC_STATEMENT_CLAUSE = "a public statement by its author or authors, not a paper, and it has not been peer reviewed"
+VERIFICATION_RECORD_FOLLOW = "It is not a review of a written proof, and it is not peer review."
+_AS_OF = re.compile(r", as of \d{1,2} [A-Z][a-z]+ \d{4}$")
+
+
+def _readable(date: Optional[str]) -> str:
+    from curated_mode import readable_date
+    return readable_date(date) or str(date or "")
+
+
+def status_date(item: Dict[str, Any]) -> str:
+    """The date a live claim's status was last established: a release-day re-check's date if one is recorded on the item, else the date
+    the item was confirmed. "" when the record has neither (an item made before dates were kept), and the line then carries no date."""
+    c = item.get("confirmation") or {}
+    raw = item.get("status_checked_on") or c.get("confirmed_at") or c.get("fetched_at") or ""
+    return str(raw)[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", str(raw)) else ""
+
+
+def _as_of(item: Dict[str, Any]) -> str:
+    d = status_date(item)
+    return f", as of {_readable(d)}" if d else ""
+
+
+def follow_for(item: Dict[str, Any]) -> Optional[str]:
+    """The sentence that must come straight after the status sentence, for the two statement classes; None for every other class."""
+    klass = item.get("class")
+    if klass == cs.PUBLIC_STATEMENT:
+        c = item.get("confirmation") or {}
+        return (f"The date, {_readable(c.get('date') or item.get('date'))}, is as given by "
+                f"{c.get('date_source') or 'the statement itself'}.")
+    if klass == cs.VERIFICATION_RECORD:
+        return VERIFICATION_RECORD_FOLLOW
     return None
 
 
@@ -94,8 +138,12 @@ COLLECTIVE_REF = re.compile(r"\b(?:both|these|those|all three|all four|all of th
 
 
 def collective_clause_for(clause: str) -> Optional[str]:
-    """The plural form of `clause`, or None where the fact belongs to one manuscript alone."""
-    return COLLECTIVE_CLAUSES.get(clause)
+    """The plural form of `clause`, or None where the fact belongs to one manuscript alone. A dated clause keeps its date: sources share a
+    collective clause only when they share the date as well."""
+    m = _AS_OF.search(clause or "")
+    base, suffix = (clause[:m.start()], m.group(0)) if m else (clause, "")
+    plural = COLLECTIVE_CLAUSES.get(base)
+    return plural + suffix if plural else None
 
 
 def sentence_for(item: Dict[str, Any], status: str) -> Optional[str]:
@@ -103,8 +151,9 @@ def sentence_for(item: Dict[str, Any], status: str) -> Optional[str]:
     clause = clause_for(item, status)
     if clause is None:
         return None
-    verb = "was" if clause.startswith("withdrawn") else ("is" if clause.startswith("a preprint") else "")
-    return f"“{_title(item)}” {verb + ' ' if verb else ''}{clause}."
+    verb = "was" if clause.startswith("withdrawn") else ("is" if clause.startswith(("a preprint", "a public statement", "a verification record")) else "")
+    follow = follow_for(item)
+    return f"“{_title(item)}” {verb + ' ' if verb else ''}{clause}." + (f" {follow}" if follow else "")
 
 
 def required(run) -> List[Dict[str, Any]]:
@@ -114,8 +163,12 @@ def required(run) -> List[Dict[str, Any]]:
         clause = clause_for(item, run.status_of(item))
         if clause:
             out.append({"pid": run.pids[item["item_id"]], "item_id": item["item_id"], "title": _title(item), "clause": clause,
-                        "sentence": sentence_for(item, run.status_of(item)), "status": run.status_of(item), "class": item["class"]})
+                        "sentence": sentence_for(item, run.status_of(item)), "status": run.status_of(item), "class": item["class"],
+                        "follow": follow_for(item)})
     return out
+
+
+_PRONOUN_OPENING = re.compile(r"^\s*(?:this|it|that)(?:\s+(?:statement|record|document|announcement))?\s+is\b", re.I)
 
 
 def _flat(text: str) -> str:
@@ -213,7 +266,10 @@ def check(script: str, run) -> List[Dict[str, Any]]:
         # A singular hit must NAME this source. Two preprints share a clause word for word, so a sentence about one of them would
         # otherwise satisfy both, and a sentence each would look like a repeat to both.
         target = _flat(req["clause"])
-        hits = [i for i, f in enumerate(flat) if target in f and _names_this_one(said[i], req["item_id"], results)]
+        # "This is a public statement by ..." names its source through the sentence before it, which must name this source alone.
+        hits = [i for i, f in enumerate(flat) if target in f and (_names_this_one(said[i], req["item_id"], results)
+                                                                    or (i > 0 and _PRONOUN_OPENING.match(said[i])
+                                                                        and _names_this_one(said[i - 1], req["item_id"], results)))]
         shared = _collective_hits(req, said, flat, results)
         if shared and not hits:
             hits = shared                               # covered by a clause that speaks for several sources at once
@@ -230,6 +286,12 @@ def check(script: str, run) -> List[Dict[str, Any]]:
             out.append({"check": "status_sentence", "kind": "status_stated_twice", "pid": req["pid"], "find": said[hits[1]],
                         "message": f"The status of {req['pid']} is stated {len(hits)} times. Keep the first and remove the others: "
                                    f"{req['sentence']}"})
+        if hits and req.get("follow"):
+            # The statement classes' lines have a second sentence, and it must come straight after the first.
+            nxt = hits[0] + 1
+            if nxt >= len(flat) or flat[nxt] != _flat(req["follow"]):
+                out.append({"check": "status_sentence", "kind": "status_follow_missing", "pid": req["pid"], "find": said[hits[0]],
+                            "message": f"The status of {req['pid']} must be followed at once by this sentence, word for word: {req['follow']}"})
         # Any OTHER sentence that names this source and makes a status claim is the model's own wording, and is refused. A sentence is
         # charged to ONE source: two titles in a family share most of their words ("Sequence modeling ... with Evo" and "Genome modeling
         # ... with Evo 2"), and `cc.mentions` answers yes for both, which charged a peer-reviewed paper's sentence to a preprint.

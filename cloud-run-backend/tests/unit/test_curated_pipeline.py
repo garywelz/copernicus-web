@@ -117,7 +117,7 @@ class Checker:
         if system.startswith("You turn ONE pasted"):
             return json.dumps({"notes": self.notes})
         if system.startswith(csr.METADATA_SYSTEM[:30]):
-            return json.dumps(self.metadata or {"title": "Model title", "description": "A plain summary of the episode.", "keywords": ["maths"]})
+            return json.dumps(self.metadata or {"title": "Does the model title ask?", "description": "A plain summary of the episode.", "keywords": ["maths"]})
         if system.startswith(ca.SYSTEM[:30]):                          # attribution by target: every credited sentence is supported
             import re as _re
             nums = [int(n) for n in _re.findall(r"(?m)^(\d+)\. ", user.split("SENTENCES:", 1)[1])]
@@ -139,7 +139,7 @@ def generate(writer=None, checker=None, **kw):
 def test_a_clean_run_writes_each_section_once_and_returns_the_content_the_job_needs():
     gen, writer, checker = generate()
     c = gen.content
-    assert c["title"] == "Model title" and c["description"].startswith("A plain summary") and c["keywords"] == ["maths"]
+    assert c["title"] == "Does the model title ask?" and c["description"].startswith("A plain summary") and c["keywords"] == ["maths"]
     assert 120 <= len(c["script"].split()) <= 240 and c["research_quality_score"] == 5.0 and c["research_sources_used"] == 3
     assert len([x for x in writer.calls if not x[0].startswith(csr.REPAIR_SYSTEM)]) == len(PLAN) and writer.repairs == []
     assert gen.naming_result.passed and len(gen.naming_attempts) == 1 and gen.naming_attempts[0]["curated_checks"] == {}

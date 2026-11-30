@@ -163,7 +163,7 @@ def harness(monkeypatch, scripts):
         calls["feedback"].append(naming_feedback)
         text = scripts[min(calls["gen"], len(scripts) - 1)]
         calls["gen"] += 1
-        return {"title": "T", "script": text, "description": "Body."}
+        return {"title": "Is it true?", "script": text, "description": "Body."}
     monkeypatch.setattr(service, "generate_content_from_research_context", fake_generate)
 
     async def llm(system, user):
@@ -217,7 +217,7 @@ def test_the_ordinary_mode_is_untouched_by_all_of_this(monkeypatch):
 
 # --- the final check, on the text that is stored and spoken ------------------------------------------------------------------------------
 def final_content(script):
-    return {"title": "T", "script": script, "description": "Body.", "papers_named": []}
+    return {"title": "Is it true?", "script": script, "description": "Body.", "papers_named": []}
 
 
 def test_the_final_text_is_checked_again_and_a_violation_fails_the_episode(monkeypatch):
@@ -232,7 +232,7 @@ def test_the_final_text_is_checked_again_and_a_violation_fails_the_episode(monke
 
 # --- the Sources section and the record ------------------------------------------------------------------------------------------------
 def finalize(ctx, named):
-    content = {"title": "A title that is long enough", "script": "EXPERT: Text.", "description": "Intro.\n\n## References\n\n- invented line\n"}
+    content = {"title": "Is a title long enough?", "script": "EXPERT: Text.", "description": "Intro.\n\n## References\n\n- invented line\n"}
     service = svc.PodcastGenerationService()
     metrics = service._finalize_content(content, PodcastRequest(topic="t"), ctx, SimpleNamespace(named_pids=named))
     return content, metrics
@@ -257,7 +257,7 @@ def test_eleven_named_sources_fit_in_the_description_with_every_class_label_inta
     items += [registry_item(cs.PEER_REVIEWED, 1), registry_item(cs.PREPRINT, 2, registry="arxiv")]
     run_ = cm.CuratedRun.from_list_doc(approved_doc(items))
     conf = run_.confirmed_papers()
-    content = {"title": "A title that is long enough", "script": "EXPERT: Text.",
+    content = {"title": "Is a title long enough?", "script": "EXPERT: Text.",
                "description": ("Intro paragraph. " * 140) + "\n\n## Hashtags\n#math #ai"}
     ctx = SimpleNamespace(curated=run_, confirmed_papers=conf, requested_pid=None)
     metrics = svc.PodcastGenerationService()._finalize_content(content, PodcastRequest(topic="t"), ctx, SimpleNamespace(named_pids=[c.pid for c in conf]))
@@ -446,7 +446,7 @@ def test_a_curated_run_goes_through_the_notes_plan_repair_pipeline_and_an_ordina
     async def fake_generate(request, ctx, check_llm, writer_llm, job_id="", on_rejection=None, **kw):
         seen.update(job_id=job_id, on_rejection=on_rejection, curated=ctx.curated is not None)
         return curated_pipeline.CuratedGeneration(
-            content={"title": "T", "script": "HOST: Hi.", "description": "D"}, naming_result="NR", naming_attempts=[{"attempt": 1}], rejections=[{"check": "x"}],
+            content={"title": "Is it true?", "script": "HOST: Hi.", "description": "D"}, naming_result="NR", naming_attempts=[{"attempt": 1}], rejections=[{"check": "x"}],
             trace=[{"stage": "write"}], sections={}, notes=[], plan=[])
     monkeypatch.setattr(curated_pipeline, "generate_curated_content", fake_generate)
     monkeypatch.setattr(svc, "make_gemini_llm_call", lambda key: None)
@@ -455,7 +455,7 @@ def test_a_curated_run_goes_through_the_notes_plan_repair_pipeline_and_an_ordina
     assert service.CURATED_PIPELINE == "notes_plan_repair"
     sink = []
     content, naming, attempts = run(service._generate_checked_content(PodcastRequest(topic="t"), context(), "k", "jobP", on_rejection=sink.append))
-    assert content["title"] == "T" and naming == "NR" and attempts == [{"attempt": 1}]
+    assert content["title"] == "Is it true?" and naming == "NR" and attempts == [{"attempt": 1}]
     assert seen["job_id"] == "jobP" and seen["curated"] is True and seen["on_rejection"] == sink.append
     assert service._last_naming_attempts == [{"attempt": 1}] and service._last_rejections == [{"check": "x"}]
 
@@ -480,7 +480,7 @@ def test_a_supplied_script_is_checked_by_the_service_and_a_failure_stops_the_epi
     monkeypatch.setattr(svc, "make_gemini_llm_call", lambda key: None)
     ctx = SimpleNamespace(curated=None)
     passed = cp.SuppliedCheck(passed=True, words=3, min_words=1, max_words=9, format_problems=[], violations=[], entry={"attempt": 1},
-                              naming_result="N", content={"title": "T", "script": "HOST: Hi."})
+                              naming_result="N", content={"title": "Is it true?", "script": "HOST: Hi."})
     calls = {}
 
     async def ok(request, context, llm, script, title="", job_id="", with_metadata=False, sleep=None):
@@ -488,7 +488,7 @@ def test_a_supplied_script_is_checked_by_the_service_and_a_failure_stops_the_epi
         return passed
     monkeypatch.setattr(cp, "check_supplied_script", ok)
     content, naming, attempts = run(service._supplied_curated_content(PodcastRequest(topic="t"), ctx, "k", "j", {"script": "HOST: Hi.", "title": "T"}))
-    assert content["title"] == "T" and naming == "N" and attempts == [{"attempt": 1}] and calls == {"script": "HOST: Hi.", "title": "T", "with_metadata": True}
+    assert content["title"] == "Is it true?" and naming == "N" and attempts == [{"attempt": 1}] and calls == {"script": "HOST: Hi.", "title": "T", "with_metadata": True}
 
     async def bad(*a, **k):
         return cp.SuppliedCheck(passed=False, words=3, min_words=1, max_words=9, format_problems=[], violations=[{"check": "naming", "kind": "unlisted_work"}], entry={})

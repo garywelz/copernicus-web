@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 CONFIG_PATH = Path(__file__).resolve().parent / "config" / "banned_phrases.json"
 
@@ -64,15 +64,45 @@ def _sentence_around(text: str, start: int, end: int, limit: int = 240) -> str:
     return re.sub(r"\s+", " ", sentence).strip()
 
 
-def banned_phrase_hits(script: str, description: str = "", phrases: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+_QUOTED = re.compile(r"[“\"]([^”\"\n]{3,400})[”\"]")
+
+
+def _attributed_quote_span(text: str, start: int, end: int, quote_sources: Sequence[str]) -> bool:
+    """Whether text[start:end] sits inside a quotation that a listed source really contains, in a sentence that attributes it. Such a phrase
+    is the source's word, reported, not the episode's own wording: "Robin, which its authors call a 'breakthrough', ..." quoted from the paper.
+    All three conditions must hold; the quotation is matched against the source ignoring case, punctuation and accents."""
+    import curated_checks as cc
+    import curated_sources as cs
+    for m in _QUOTED.finditer(text):
+        if m.start(1) <= start and end <= m.end(1):
+            quoted = m.group(1)
+            if not any(cs.text_contains(src, quoted) for src in quote_sources if src):
+                return False
+            sentence = _sentence_around(text, m.start(), m.end(), limit=600)
+            return bool(cc._ATTRIBUTION.search(sentence) or cc._ATTRIBUTION_NAMED.search(sentence) or _AS_REPORTS.search(sentence))
+    return False
+
+
+_AS_REPORTS = re.compile(r"\b(?i:as|in)\s+(?:[A-Za-z][\w'’.\-]*\s*){1,4}(?i:puts? it|reports?|writes?|says?|calls? it|describes? it)\b|"
+                         r"\b(?:calls?|called|describes?|described|terms?|termed)\s+(?:it|this|them|the \w+)\b")
+
+
+def banned_phrase_hits(script: str, description: str = "", phrases: Optional[List[str]] = None,
+                       quote_sources: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
     """Every use of a banned phrase in the script and in the description body (the code-built reference sections are not checked).
-    Each hit: phrase (as listed), matched (as written), where, sentence."""
+    Each hit: phrase (as listed), matched (as written), where, sentence.
+
+    With `quote_sources` (a curated run's source texts), a banned word inside an attributed quotation of a listed source is not a hit: the
+    episode reports the source's word, it does not use it. The quotation must occur in a source and the sentence must attribute it; a word in
+    quotation marks that no source contains, or that nobody is credited with, is still a hit."""
     phrases = phrases if phrases is not None else load_banned_phrases()
     body = re.split(r"(?im)^#{1,3}\s*(?:references|further reading|hashtags|episode details)\s*$", description or "")[0]
     hits = []
     for where, text in (("script", script or ""), ("description", body)):
         for phrase in phrases:
             for m in _pattern(phrase).finditer(text):
+                if quote_sources and _attributed_quote_span(text, m.start(), m.end(), quote_sources):
+                    continue
                 hits.append({"phrase": phrase, "matched": m.group(0), "where": where, "sentence": _sentence_around(text, m.start(), m.end())})
     return hits
 

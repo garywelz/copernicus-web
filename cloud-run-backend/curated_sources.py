@@ -9,6 +9,11 @@ A source list is what Gary approves before anything is generated. Each item has 
                   address pinned by the SHA-256 of the fetched bytes (curated_web_release)
   scholarly_chapter a chapter in a scholarly book: a DOI whose Crossref record is a book chapter or another part of a book, or a stable
                   identifier (a JSTOR stable number, a handle, an ISBN) with the passage Gary attached, pinned by its hash (curated_chapter)
+  public_statement an announcement by the person or people who made a claim, released outside any journal or preprint server (a PDF
+                  on a personal site, an institute's page), confirmed by a guarded fetch and pinned by the SHA-256 of the bytes
+                  (curated_statement). Not a paper and not peer reviewed; its date is recorded with the source that gives it
+  verification_record a third party's statement that it checked an artefact (a Lean certification, say), pinned the same way and tied to
+                  the listed item it checked. It reports a check; it never upgrades the status of the claim it checked (BULLETIN 057)
   commentary      any other web address; it can only be retrieved, never confirmed, and retrieval is not built yet (C4), so an
                   item of this class is held as pending and blocks approval until Gary removes it
 
@@ -34,7 +39,9 @@ import openai_math_status as oms
 
 PEER_REVIEWED, PREPRINT, COMPANY_RELEASE, COMMENTARY = "peer_reviewed", "preprint", "company_release", "commentary"
 SCHOLARLY_CHAPTER = "scholarly_chapter"
-CLASSES = (PEER_REVIEWED, PREPRINT, COMPANY_RELEASE, SCHOLARLY_CHAPTER, COMMENTARY)
+PUBLIC_STATEMENT, VERIFICATION_RECORD = "public_statement", "verification_record"
+STATEMENT_CLASSES = (PUBLIC_STATEMENT, VERIFICATION_RECORD)      # pinned web documents that are not papers; every list holding one is Tier 2
+CLASSES = (PEER_REVIEWED, PREPRINT, COMPANY_RELEASE, SCHOLARLY_CHAPTER, PUBLIC_STATEMENT, VERIFICATION_RECORD, COMMENTARY)
 
 MIN_NON_COMMENTARY = 3        # design §2.1, decision Q1: commentary never counts toward it
 MAX_ITEMS_PER_LIST = 60
@@ -141,6 +148,8 @@ def item_key(identifiers: Dict[str, Any]) -> str:
         return f"{identifiers['repo']}@{identifiers['commit']}:{identifiers['path']}"
     if identifiers.get("release_url"):
         return "release_url:" + identifiers["release_url"]
+    if identifiers.get("statement_url"):
+        return "statement_url:" + identifiers["statement_url"]
     if identifiers.get("commentary"):
         return "commentary:" + identifiers["commentary"]
     if identifiers.get("chapter"):
@@ -478,7 +487,10 @@ def _pin_of(item: Dict[str, Any]) -> Optional[str]:
     c = item.get("confirmation") or {}
     if c.get("registry") == cch.REGISTRY:
         return c.get("excerpt_sha256")
-    return c.get("blob_sha") or (c.get("sha256") if c.get("registry") == "web_release" else None)
+    return c.get("blob_sha") or (c.get("sha256") if c.get("registry") in ("web_release",) + STATEMENT_CLASSES else None)
+
+
+STATEMENT_HASHED = ("date", "date_source", "authors", "checks_item_id", "what_checked", "checked_by")
 
 
 def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> str:
@@ -493,6 +505,9 @@ def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> str:
                     # The same for a journal article's transcribed passage: present only on an item that has one, so no earlier list's
                     # hash changes.
                     **({"passage_sha256": i["passage"]["sha256"]} if has_passage(i) else {}),
+                    # A statement's status line is built from these fields, so changing any of them changes what is approved. Present only
+                    # on the two statement classes, so no earlier list's hash changes.
+                    **({"statement": {k: (i.get("confirmation") or {}).get(k) for k in STATEMENT_HASHED}} if i.get("class") in STATEMENT_CLASSES else {}),
                     "blob_sha": _pin_of(i), "status": i.get("result_status"),
                     "checked_by": i.get("checked_by")}
                    for i in approved_items(items)), key=lambda r: r["id"])

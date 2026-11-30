@@ -1,6 +1,6 @@
 """Request models for curated source lists (admin only)."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -60,7 +60,8 @@ class GenerateCuratedEpisode(BaseModel):
     topic: Optional[str] = Field(None, max_length=300)       # default: the list's own topic, else its title
     title: Optional[str] = Field(None, max_length=200)       # the producer's own episode title; otherwise the model writes one
     category: str = Field("Mathematics", max_length=60)
-    duration: str = Field("15-20 minutes", max_length=40)
+    duration: Optional[str] = Field(None, max_length=40)     # default: the list's window, else 15-20 minutes
+    provenance_read: Optional[str] = Field(None, max_length=64)    # Tier 2: the sha256 of the provenance card Gary read before voicing
     expertise_level: str = Field("intermediate", max_length=40)
     format_type: str = Field("interview", max_length=40)
     host_voice_id: Optional[str] = Field(None, max_length=64)
@@ -77,7 +78,7 @@ class CheckSuppliedScript(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     topic: Optional[str] = Field(None, max_length=300)
     category: str = Field("Mathematics", max_length=60)
-    duration: str = Field("15-20 minutes", max_length=40)
+    duration: Optional[str] = Field(None, max_length=40)     # default: the list's window, else 15-20 minutes
     expertise_level: str = Field("intermediate", max_length=40)
     format_type: str = Field("interview", max_length=40)
     host_voice_id: Optional[str] = Field(None, max_length=64)
@@ -85,6 +86,7 @@ class CheckSuppliedScript(BaseModel):
     thumbnail_title: Optional[str] = Field(None, max_length=120)       # what the series thumbnail draws instead of the title (whole, no colon split); optional
     thumbnail_subtitle: Optional[str] = Field(None, max_length=160)
     generate: bool = False
+    provenance_read: Optional[str] = Field(None, max_length=64)    # Tier 2: the sha256 of the provenance card Gary read before voicing
 
 
 class AttachReleaseText(BaseModel):
@@ -125,3 +127,31 @@ class SetCheckedBy(BaseModel):
     """Record that a cited commentary source says a manuscript was checked by experts, with the sentence that says so."""
     commentary_item_id: str = Field(..., min_length=1, max_length=64)
     quote: str = Field(..., min_length=20, max_length=400)
+
+
+class AddPublicStatement(BaseModel):
+    """A public statement (BULLETIN 057): an announcement by the people who made a claim, released outside any journal or preprint server, at a
+    stable https address. Confirmed by a guarded fetch and pinned by the SHA-256 of the bytes (curated_statement)."""
+    url: str = Field(..., min_length=1, max_length=500)
+    title: str = Field(..., min_length=1, max_length=300)            # a short descriptive title; the record says whether the document carries it
+    authors: List[str] = Field(..., min_length=1, max_length=5)        # the person or people (or body) whose statement it is
+    date: str = Field(..., max_length=10)
+    date_source: str = Field(..., min_length=1, max_length=120)      # who gives the date: "the statement itself", or a listed source
+    anchor: str = Field(..., min_length=1, max_length=300)           # a phrase of 40+ characters copied from the document
+
+
+class AddVerificationRecord(AddPublicStatement):
+    """A verification record (BULLETIN 057): a third party's statement that it checked an artefact, tied to the listed item it checked."""
+    checks_item_id: str = Field(..., min_length=1, max_length=64)
+    what_checked: str = Field(..., min_length=1, max_length=200)
+    checked_by: str = Field(..., min_length=1, max_length=120)
+
+
+class SetWindow(BaseModel):
+    """The episode length a list is generated at when the request names none, e.g. "20-30 minutes" for a long-form episode."""
+    window: str = Field(..., min_length=1, max_length=40)
+
+
+class SetProvenance(BaseModel):
+    """The provenance card (provenance.py): six fields, each 'not stated' or a value with supporting quotations from listed sources."""
+    card: Dict[str, Any]
