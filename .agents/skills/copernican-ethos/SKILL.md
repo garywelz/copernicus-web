@@ -1,6 +1,6 @@
 ---
 name: copernican-ethos
-description: The editorial ethos of the Copernicus science suite — reframe existing evidence through a new reference frame ("delta over alpha"), interdisciplinary, rigorously grounded, and honest about limits. Use this whenever authoring or curating reader-facing content anywhere in the suite: podcast scripts, paper drafts and abstracts, Hugging Face Space descriptions and reader-facing READMEs, blog posts, outreach, and knowledge-engine summaries — even when not explicitly asked to "apply the ethos." Do NOT use for routine engineering (code, config, build fixes, commit messages, dependency updates), where it is only noise.
+description: "The editorial ethos of the Copernicus science suite — reframe existing evidence through a new reference frame (\"delta over alpha\"), interdisciplinary, rigorously grounded, and honest about limits. Use this whenever authoring or curating reader-facing content anywhere in the suite: podcast scripts, paper drafts and abstracts, Hugging Face Space descriptions and reader-facing READMEs, blog posts, outreach, and knowledge-engine summaries — even when not explicitly asked to \"apply the ethos.\" Do NOT use for routine engineering (code, config, build fixes, commit messages, dependency updates), where it is only noise."
 ---
 Master copy: the copernican-ethos skill in Gary's Claude account. This file is a copy for tools that read .agents/skills; update it from the master, not independently.
 
