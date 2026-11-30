@@ -557,7 +557,9 @@ def build_sources(run: CuratedRun, confirmed: Sequence["pc.ConfirmedPaper"], nam
     named = [c.pid for c in confirmed if c.pid in wanted and (item_by_pid[c.pid]["class"] == cs.COMMENTARY or c.pid in set(named_pids))]
     parts: List[str] = []
     withdrawn = [p for p in named if run.status_of(item_by_pid[p]) == cc.STATUS_WITHDRAWN]
-    for cls in (cs.PEER_REVIEWED, cs.PREPRINT, cs.COMPANY_RELEASE, cs.COMMENTARY):
+    # A chapter in a scholarly book has its own heading. It was missing from this loop, so a named chapter was never listed: ever-math-260021
+    # went out without Dauben's 1988 chapter in its References (found 2026-11-30).
+    for cls in (cs.PEER_REVIEWED, cs.PREPRINT, cs.SCHOLARLY_CHAPTER, cs.COMPANY_RELEASE, cs.COMMENTARY):
         pids = [p for p in named if item_by_pid[p]["class"] == cls and p not in withdrawn]
         if not pids:
             continue
