@@ -119,6 +119,17 @@ from speech_text import strip_pn_markers_counted, speak_text, notation_problems,
 from script_style import banned_phrase_hits, banned_feedback, BannedPhraseError, FinalTextCheckError
 
 
+def _review_packet_record(run, content, referee_result, tier_record, episode_id, job_id):
+    """The review packet as it is stored on the job: sentences, reasons and pointers to evidence, with no private text (review_packet). The
+    admin route rebuilds it with the excerpts for Gary."""
+    try:
+        import review_packet
+        return review_packet.build(run, content.get('title') or '', content.get('script') or '', referee=referee_result.to_dict(),
+                                   tier=tier_record, with_text=False, episode_id=episode_id, job_id=job_id)
+    except Exception as e:  # noqa: BLE001 - the packet is a reading aid; the route can rebuild it, so its failure never fails the episode
+        return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+
+
 class NamedPapersExtended(FinalTextCheckError):
     """The final check recognised listed papers the earlier passes had not named. The naming check is a model call, so two passes over the same
     script can differ; the References are built from the union of the passes, so the job rebuilds them from the larger union and checks again."""
@@ -2141,7 +2152,8 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
         if bad_notation:
             reject(rejection_log.notation_items(0, bad_notation))
             raise UnspeakableNotationError(bad_notation)
-        banned = banned_phrase_hits(script, description)
+        _run = getattr(research_context, "curated", None)
+        banned = banned_phrase_hits(script, description, quote_sources=[t for t in _run.source_texts().values() if t] if _run is not None else None)
         if banned:
             reject(rejection_log.banned_items(0, banned))
             raise BannedPhraseError(banned)
@@ -2172,7 +2184,9 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
             raise AttributionError(attribution.violations)
         curated = getattr(research_context, "curated", None)
         if curated is not None:
-            curated_viol = curated.checks(script)
+            # The title is checked here as well as when it is written: a title the producer gave is never rewritten, so a title that states a
+            # claim as settled fails the episode before any audio is made.
+            curated_viol = curated.checks(script) + curated.title_checks(content.get('title') or '')
             if curated_viol:
                 reject(rejection_log.curated_items(0, curated_viol))
                 raise _cc.CuratedCheckError(curated_viol)
@@ -2627,6 +2641,22 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
                                                           job_id, on_rejection=self._job_rejection_sink(job_ref))
             if curated_run is not None:
                 _curated.check_tts_threshold(len(content['script']))     # a script over the producer's own threshold stops before any audio is made
+                # The hostile referee reads the final text before any audio is made. An objection both judges raise - or a judge that could not
+                # read it - holds the episode: nothing is voiced, and the objections are on the job for the review packet.
+                import hostile_referee
+                import review_gates
+                referee_result = await hostile_referee.referee(curated_run, content['script'])
+                tier_record = review_gates.tier_of(curated_run.items)
+                try:
+                    job_ref.update({'referee': referee_result.to_dict(), 'tier': tier_record})
+                except Exception as e:
+                    structured_logger.warning("Could not store the referee's read on the job", job_id=job_id, error=str(e))
+                if referee_result.hold:
+                    try:
+                        job_ref.update({'held_script': content['script'], 'held_title': content.get('title') or ''})
+                    except Exception as e:
+                        structured_logger.warning("Could not store the held script on the job", job_id=job_id, error=str(e))
+                    raise hostile_referee.RefereeHold(referee_result)
 
             structured_logger.info("Content validation passed",
                                   job_id=job_id,
@@ -2834,6 +2864,8 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
                 'updated_at': datetime.utcnow().isoformat(),
                 'named_work_check': {'attempts': naming_attempts, 'final': 'passed'},
                 **tts_usage.as_record(),
+                **({'review_packet': _review_packet_record(curated_run, content, referee_result, tier_record, canonical_filename, job_id)}
+                   if curated_run is not None else {}),
                 **({'curated_run': curated_run.review_pack(
                     naming_result.named_pids,
                     {'naming_attempts': len(naming_attempts), 'final_text_checks': content.get('final_text_checks'),
@@ -2989,7 +3021,9 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
             job_ref.update({
                 'status': 'failed',
                 'error': str(e),
-                'updated_at': datetime.utcnow().isoformat()
+                'updated_at': datetime.utcnow().isoformat(),
+                # A held episode is not a broken one: the referee's objections are on the job and go to Gary in the review packet.
+                **({'error_type': 'referee_hold'} if type(e).__name__ == 'RefereeHold' else {}),
             })
             refund_failed_job(db, job_id)   # refunded only if no text-to-speech request was sent and no result exists (utils/generation_quota.py)
             structured_logger.error("Podcast generation failed",

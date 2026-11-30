@@ -21,7 +21,7 @@ def check(script, checker=None, request=REQUEST, ctx=None, **kw):
 
     async def no_sleep(_):
         return None
-    result = run(cp.check_supplied_script(request, ctx or context(), checker, script, title="A title", sleep=no_sleep, **kw))
+    result = run(cp.check_supplied_script(request, ctx or context(), checker, script, title="Is the claim true?", sleep=no_sleep, **kw))
     return result, checker
 
 
@@ -46,7 +46,7 @@ def test_a_clean_script_passes_every_check_and_no_writer_is_involved():
 def test_with_metadata_a_clean_script_also_gets_its_description_and_the_given_title():
     script = clean_script()
     result, _ = check(script, with_metadata=True)
-    assert result.passed and result.content["title"] == "A title" and result.content["script"] == script
+    assert result.passed and result.content["title"] == "Is the claim true?" and result.content["script"] == script
     assert result.content["description"].startswith("A plain summary") and result.content["keywords"] == ["maths"] and result.model_calls["metadata"] == 1
 
 

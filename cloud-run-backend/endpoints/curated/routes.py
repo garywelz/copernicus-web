@@ -23,7 +23,8 @@ import curated_web_release as cwr
 import openai_math_index as omi
 import paper_confirmation as pc
 from config.database import db
-from models.curated import (AddCommentary, AddCompanyRelease, AddPaperWithPassage, AttachPassage, AddPaperWithSuppliedAbstract, AddScholarlyChapter, AddSourceItems, AttachReleaseText,
+from models.curated import (AddPublicStatement, AddVerificationRecord, SetProvenance, SetWindow,
+                             AddCommentary, AddCompanyRelease, AddPaperWithPassage, AttachPassage, AddPaperWithSuppliedAbstract, AddScholarlyChapter, AddSourceItems, AttachReleaseText,
                             CheckSuppliedScript, CreateSourceList, GenerateCuratedEpisode, OverrideItemClass, SetCheckedBy)
 from models.podcast import PodcastRequest
 from utils.auth import verify_admin_api_key
@@ -463,6 +464,174 @@ async def override_class(list_id: str, item_id: str, body: OverrideItemClass):
     return _mutate(list_id, apply)
 
 
+# --- public statements and verification records (BULLETIN 056) ---------------------------------------------------------------------------
+async def _add_statement(list_id: str, cls: str, body) -> Dict[str, Any]:
+    import curated_statement as cst
+    _require_db()
+    snap = db.collection(COLLECTION).document(list_id).get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="No such source list")
+    doc = snap.to_dict() or {}
+    _require_draft(doc)
+    extra = {}
+    if cls == cs.VERIFICATION_RECORD:
+        if not any(i.get("item_id") == body.checks_item_id for i in doc.get("items") or []):
+            raise HTTPException(status_code=422, detail="checks_item_id is not an item of this list: add the claim before the record that checked it")
+        extra = {"what_checked": body.what_checked, "checked_by": body.checked_by, "checks_item_id": body.checks_item_id}
+    try:
+        result = await cst.confirm_statement(cls, body.url, body.title, body.authors, body.date, body.date_source, body.anchor, **extra)
+    except cwr.WebReleaseUnavailable as e:
+        raise HTTPException(status_code=503, detail=f"The address could not be read, so nothing was added: {e}")
+    added, refused = _store_results(list_id, [result])
+    structured_logger.info("Curated statement added", list_id=list_id, source_class=cls, added=len(added), refused=len(refused))
+    return {"list_id": list_id, "added": [_summary(i) | {"sha256": (i.get("confirmation") or {}).get("sha256"),
+                                                          "title_in_document": (i.get("confirmation") or {}).get("title_in_document")} for i in added],
+            "refused": [_summary(r) | {"input": r.get("input")} for r in refused]}
+
+
+@router.post("/api/admin/curated/lists/{list_id}/public-statements")
+async def add_public_statement(list_id: str, body: AddPublicStatement):
+    """A public statement at a stable https address: not a paper, not peer reviewed; its date recorded with the source that gives it."""
+    return await _add_statement(list_id, cs.PUBLIC_STATEMENT, body)
+
+
+@router.post("/api/admin/curated/lists/{list_id}/verification-records")
+async def add_verification_record(list_id: str, body: AddVerificationRecord):
+    """A verification record: a third party's report that it checked a listed item. It never upgrades that item's status."""
+    return await _add_statement(list_id, cs.VERIFICATION_RECORD, body)
+
+
+LONG_FORM_WINDOW = "20-30 minutes"
+DEFAULT_WINDOW = "15-20 minutes"
+_WINDOW = __import__("re").compile(r"^\d{1,2}(?:-\d{1,2})? minutes$")
+
+
+@router.post("/api/admin/curated/lists/{list_id}/window")
+async def set_window(list_id: str, body: SetWindow):
+    """The length a list is generated at when a request names none. Not part of what is approved (the list hash), so it may be set on an
+    approved list too."""
+    _require_db()
+    w = " ".join(body.window.split())
+    if not _WINDOW.match(w):
+        raise HTTPException(status_code=422, detail="the window reads like '20-30 minutes' or '12 minutes'")
+    if not db.collection(COLLECTION).document(list_id).get().exists:
+        raise HTTPException(status_code=404, detail="No such source list")
+
+    def apply(doc: Dict[str, Any]):
+        doc["window"] = w          # never touches the items, so an approved list's hash is unchanged
+        return {"list_id": list_id, "window": w}
+    return _mutate(list_id, apply)
+
+
+def _duration(body, doc: Dict[str, Any]) -> str:
+    return body.duration or doc.get("window") or DEFAULT_WINDOW
+
+
+# --- the provenance card -------------------------------------------------------------------------------------------------------------------
+PROVENANCE_COLLECTION = "curated_provenance"      # admin SDK only; a card may quote a transcribed passage, so no list route returns it
+
+
+def _list_texts(list_id: str, doc: Dict[str, Any]):
+    """(items, item id -> full text, item id -> P number) for any list, draft or approved: the evidence text plus any private text."""
+    items = cs.approved_items(doc.get("items") or [])
+    private = _run_private_texts(list_id, doc)
+    texts = {i["item_id"]: "\n\n".join(t for t in ((i.get("evidence_text") or ""), private.get(i["item_id"], "")) if t) for i in items}
+    pids = {i["item_id"]: f"P{n}" for n, i in enumerate(items, start=1)}
+    return items, texts, pids
+
+
+@router.put("/api/admin/curated/lists/{list_id}/provenance")
+async def set_provenance(list_id: str, body: SetProvenance):
+    """Store the provenance card. Every supporting quotation is checked against the named source's own text; a card that says more than the
+    sources do is refused with the field and the reason."""
+    import provenance
+    _require_db()
+    snap = db.collection(COLLECTION).document(list_id).get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="No such source list")
+    items, texts, pids = _list_texts(list_id, snap.to_dict() or {})
+    try:
+        card = provenance.validate(body.card, items, texts, pids)
+    except provenance.CardRefused as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    sha = provenance.card_hash(card)
+    db.collection(PROVENANCE_COLLECTION).document(list_id).set({"list_id": list_id, "card": card, "card_sha256": sha, "set_at": _now()})
+    return {"list_id": list_id, "card_sha256": sha, "paragraph": provenance.paragraph(card, items, pids)}
+
+
+@router.get("/api/admin/curated/lists/{list_id}/provenance")
+async def get_provenance(list_id: str):
+    """The card, its hash and the paragraph Gary reads, with the list's tier."""
+    import provenance
+    import review_gates
+    _require_db()
+    snap = db.collection(COLLECTION).document(list_id).get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="No such source list")
+    items, _, pids = _list_texts(list_id, snap.to_dict() or {})
+    stored = db.collection(PROVENANCE_COLLECTION).document(list_id).get()
+    tier = review_gates.tier_of(items)
+    if not stored.exists:
+        return {"list_id": list_id, "card": None, "tier": tier}
+    d = stored.to_dict() or {}
+    return {"list_id": list_id, "card": d.get("card"), "card_sha256": d.get("card_sha256"), "set_at": d.get("set_at"), "tier": tier,
+            "paragraph": provenance.paragraph(d.get("card") or {}, items, pids)}
+
+
+def _require_provenance_read(list_id: str, run, provenance_read) -> Dict[str, Any]:
+    """Tier 2 (an Anthropic or Claude result, a public statement, a verification record): Gary reads the provenance paragraph before voicing.
+    The request names the hash of the card he read, and it must be the card stored now. Returns the tier record."""
+    import review_gates
+    tier = review_gates.tier_of(run.items)
+    if tier["tier"] < 2:
+        return tier
+    stored = db.collection(PROVENANCE_COLLECTION).document(list_id).get()
+    sha = (stored.to_dict() or {}).get("card_sha256") if stored.exists else None
+    if not sha:
+        raise HTTPException(status_code=409, detail={"message": "Tier 2: this list needs a provenance card, and Gary's reading of its paragraph, "
+                                                                "before anything is voiced", "tier": tier})
+    if provenance_read != sha:
+        raise HTTPException(status_code=409, detail={"message": "Tier 2: pass provenance_read, the card_sha256 of the provenance card Gary read "
+                                                                "(GET .../provenance). It must be the card stored now.", "tier": tier})
+    return tier
+
+
+# --- the review packet -----------------------------------------------------------------------------------------------------------------
+@router.get("/api/admin/curated/review-packet/{job_id}")
+async def get_review_packet(job_id: str, format: str = "json"):
+    """The review packet of a voiced (or held) episode, rebuilt with its evidence excerpts for Gary. Admin only: excerpts of transcribed
+    passages are private. `format=markdown` returns the packet as text."""
+    import review_packet
+    _require_db()
+    job = db.collection('podcast_jobs').document(job_id).get()
+    if not job.exists:
+        raise HTTPException(status_code=404, detail="No such job")
+    data = job.to_dict() or {}
+    list_id = data.get("curated_list_id")
+    if not list_id:
+        raise HTTPException(status_code=409, detail="Not a curated job")
+    snap = db.collection(COLLECTION).document(list_id).get()
+    doc = snap.to_dict() or {}
+    try:
+        run = curated_mode.CuratedRun.from_list_doc(doc, private_texts=_run_private_texts(list_id, doc))
+    except curated_mode.CuratedListError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    result = data.get("result") or {}
+    script = result.get("script") or data.get("held_script") or ""
+    title = result.get("title") or data.get("held_title") or ""
+    if not script:
+        raise HTTPException(status_code=409, detail="The job holds no script (it failed before the final checks)")
+    card_doc = db.collection(PROVENANCE_COLLECTION).document(list_id).get()
+    card = (card_doc.to_dict() or {}).get("card") if card_doc.exists else None
+    packet = review_packet.build(run, title, script, referee=data.get("referee"), card=card, tier=data.get("tier"), with_text=True,
+                                 episode_id=result.get("canonical_filename") or "", job_id=job_id,
+                                 checks={"job_status": data.get("status"), "error_type": data.get("error_type")})
+    if format == "markdown":
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse(review_packet.markdown(packet), media_type="text/markdown; charset=utf-8")
+    return packet
+
+
 @router.post("/api/admin/curated/lists/{list_id}/approve")
 async def approve_list(list_id: str):
     def apply(doc: Dict[str, Any]):
@@ -506,13 +675,14 @@ async def generate_episode(body: GenerateCuratedEpisode):
         run = curated_mode.CuratedRun.from_list_doc(doc, topic=body.topic, private_texts=texts)
     except curated_mode.CuratedListError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    _require_provenance_read(body.list_id, run, body.provenance_read)
     service = _get_service()
     if service is None:
         raise HTTPException(status_code=503, detail="Podcast generation service is not available")
 
     job_id = str(uuid.uuid4())
     subscriber_id = resolve_generation_subscriber_id(None)       # the administrator's account, as for the other admin generation
-    request = PodcastRequest(topic=run.topic, category=body.category, duration=body.duration, expertise_level=body.expertise_level,
+    request = PodcastRequest(topic=run.topic, category=body.category, duration=_duration(body, doc), expertise_level=body.expertise_level,
                              format_type=body.format_type, host_voice_id=body.host_voice_id, expert_voice_id=body.expert_voice_id,
                              thumbnail_title=body.thumbnail_title, thumbnail_subtitle=body.thumbnail_subtitle)
     db.collection('podcast_jobs').document(job_id).set({
@@ -553,7 +723,7 @@ async def dry_run_script(body: GenerateCuratedEpisode):
     from podcast_research_integrator import PodcastResearchContext
     from utils.api_keys import get_google_api_key
     from utils.script_validation import calculate_maximum_words_for_duration, calculate_minimum_words_for_duration
-    request = PodcastRequest(topic=run.topic, category=body.category, duration=body.duration, expertise_level=body.expertise_level,
+    request = PodcastRequest(topic=run.topic, category=body.category, duration=_duration(body, doc), expertise_level=body.expertise_level,
                              format_type=body.format_type, host_voice_id=body.host_voice_id, expert_voice_id=body.expert_voice_id)
     confirmed = run.confirmed_papers()
     context = PodcastResearchContext(
@@ -562,7 +732,8 @@ async def dry_run_script(body: GenerateCuratedEpisode):
         recommended_expertise_level=body.expertise_level, confirmed_papers=confirmed, dropped_candidates=[], requested_pid=None, curated=run)
     key = get_google_api_key()
     base = {"list_id": run.list_id, "list_hash": run.list_hash, "dry_run": True, "published": False, "written": "nothing",
-            "limits": {"min_words": calculate_minimum_words_for_duration(body.duration), "max_words": calculate_maximum_words_for_duration(body.duration)}}
+            "limits": {"min_words": calculate_minimum_words_for_duration(_duration(body, doc)), "max_words": calculate_maximum_words_for_duration(_duration(body, doc))},
+            "duration": _duration(body, doc)}
     try:
         gen = await curated_pipeline.generate_curated_content(request, context, make_gemini_llm_call(key), curated_pipeline.make_writer_llm(key),
                                                               job_id="dry-run", with_metadata=True)
@@ -575,6 +746,9 @@ async def dry_run_script(body: GenerateCuratedEpisode):
                 **({"refused_script": refused, "words": len(refused.split())} if refused else {}),
                 **getattr(e, "diagnostics", {})}
     script = gen.content["script"]
+    import review_gates
+    base["title_checks"] = run.title_checks(gen.content["title"])
+    base["tier"] = review_gates.tier_of(run.items)
     return {**base, "status": "ok", "words": len(script.split()), "tts_characters": len(script), "title": gen.content["title"],
             "description": gen.content["description"], "plan": gen.plan, "section_words": {k: len(v.split()) for k, v in gen.sections.items()},
             "script": script, "notes": gen.notes, "checks": gen.naming_attempts, "trace": gen.trace, "rejection_count": len(gen.rejections),
@@ -628,7 +802,7 @@ async def check_supplied_script(body: CheckSuppliedScript):
     from named_work_check import make_gemini_llm_call
     from podcast_research_integrator import PodcastResearchContext
     from utils.api_keys import get_google_api_key
-    request = PodcastRequest(topic=run.topic, category=body.category, duration=body.duration, expertise_level=body.expertise_level,
+    request = PodcastRequest(topic=run.topic, category=body.category, duration=_duration(body, doc), expertise_level=body.expertise_level,
                              format_type=body.format_type, host_voice_id=body.host_voice_id, expert_voice_id=body.expert_voice_id,
                              thumbnail_title=body.thumbnail_title, thumbnail_subtitle=body.thumbnail_subtitle)
     confirmed = run.confirmed_papers()
@@ -648,6 +822,7 @@ async def check_supplied_script(body: CheckSuppliedScript):
         if body.generate:
             answer["generate_skipped"] = "a check failed, so nothing was generated"
         return answer
+    _require_provenance_read(body.list_id, run, body.provenance_read)
     service = _get_service()
     if service is None:
         raise HTTPException(status_code=503, detail="Podcast generation service is not available")
