@@ -192,10 +192,24 @@ def test_numbers_are_compared_by_value_with_the_sources():
     assert [v["number"] for v in rg.check_numbers(bad, rn)] == ["seventy percent"]
 
 
-def test_a_rounded_number_is_a_different_number_and_counting_words_are_not_checked():
+def test_a_number_rounded_to_the_places_spoken_passes_and_one_cut_short_or_put_another_way_does_not():
+    rn = make_run([preprint(text="The bound is at most 7.103205334137, then at most 7.101862832357; a success rate of 13/69 = 19% and 67.25% simple."),
+                   registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
+    assert rg.check_numbers(script_of("The bound is approximately seven point one zero three."), rn) == []
+    assert rg.check_numbers(script_of("The bound is about seven point one."), rn) == []
+    assert rg.check_numbers(script_of("At least sixty-seven point three percent are simple."), rn) == []     # 67.25 rounds half up to 67.3
+    cut = rg.check_numbers(script_of("It fell to approximately seven point one zero one eight."), rn)        # 7.1018... rounds to 7.1019
+    assert [v["number"] for v in cut] == ["seven point one zero one eight"]
+    other_way = rg.check_numbers(script_of("Nearly one in five designs worked."), rn)                          # 19% put as 1/5 = 20%
+    assert [v["number"] for v in other_way] == ["five"]
+    assert rg.check_numbers(script_of("About nineteen percent of the designs worked."), rn) == []
+
+
+def test_exact_decimals_and_counting_words():
     rn = make_run([preprint(text="The constants become 0.6725 and 0.8362."), registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
     assert rg.check_numbers(script_of("The constant becomes zero point six seven two five."), rn) == []
-    assert rg.check_numbers(script_of("The constant becomes about sixty-seven percent."), rn)
+    assert rg.check_numbers(script_of("The constant becomes zero point six eight."), rn)                       # 0.6725 rounds to 0.67, not 0.68
+    assert rg.check_numbers(script_of("The constant becomes zero point six seven."), rn) == []
     assert rg.check_numbers(script_of("Two papers and three sources say one thing."), rn) == []
 
 

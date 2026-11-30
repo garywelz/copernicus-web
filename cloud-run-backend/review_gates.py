@@ -5,7 +5,10 @@
                  certified, confirmed, solved or settled in its own voice.
   numbers        every number the script says is a number one of the listed sources states (an abstract, attached text, a passage, a
                  statement, a title, or a recorded date). Numbers are compared by VALUE, because a script says "five thousand" and
-                 "two-thirds" where a source writes 5,000 and $\\frac{2}{3}$. A rounded number is a different number and is refused.
+                 "two-thirds" where a source writes 5,000 and $\\frac{2}{3}$. A spoken number also passes when it is a source's value ROUNDED
+                 to the decimal places spoken ("seven point one zero three" for 7.103205334137, rounding half up). A number cut short
+                 ("seven point one zero one eight" for 7.101862832357, which rounds to 7.1019) or approximated in another form ("one in
+                 five" for 19%) is a different number and is refused (Gary, 2026-11-30).
   tier           1: voiced, then reviewed. 2: any Anthropic or Claude result, and any list holding a public statement or a verification
                  record - Gary reads the provenance paragraph before voicing. Tier 3 (the Millennium-claims cluster) is Gary's call and is
                  never inferred here.
@@ -15,6 +18,7 @@ to the writer and, on the final text, fails the episode.
 """
 from __future__ import annotations
 
+import math
 import re
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -38,11 +42,11 @@ _FRAC_TEX = re.compile(r"\\d?frac\s*\{\s*(\d+)\s*\}\s*\{\s*(\d+)\s*\}")
 _TOKEN = re.compile(r"[a-z]+|\d[\d,./]*%?")
 
 
-def _word_numbers(text: str) -> List[Tuple[str, Fraction, bool]]:
-    """Numbers written as words: (surface, value, is_percent). "five thousand", "sixty-seven point two five percent", "two-thirds",
-    "eleven twelfths". A bare ordinal ("the third paper") is not a number."""
+def _word_numbers(text: str) -> List[Tuple[str, Fraction, bool, Optional[int]]]:
+    """Numbers written as words: (surface, value, is_percent, decimal places spoken; None for a fraction). "five thousand", "sixty-seven
+    point two five percent", "two-thirds", "eleven twelfths". A bare ordinal ("the third paper") is not a number."""
     toks = _TOKEN.findall((text or "").lower().replace("-", " "))
-    out: List[Tuple[str, Fraction, bool]] = []
+    out: List[Tuple[str, Fraction, bool, Optional[int]]] = []
     i = 0
     while i < len(toks):
         t = toks[i]
@@ -69,6 +73,7 @@ def _word_numbers(text: str) -> List[Tuple[str, Fraction, bool]]:
                 current = 0
             i += 1
         value = Fraction(total + current)
+        places = 0
         if i < len(toks) and toks[i] == "point":
             digits = ""
             j = i + 1
@@ -77,22 +82,23 @@ def _word_numbers(text: str) -> List[Tuple[str, Fraction, bool]]:
                 j += 1
             if digits:
                 value += Fraction(int(digits), 10 ** len(digits))
+                places = len(digits)
                 i = j
         if i < len(toks) and toks[i] in _DENOMS and value > 0:
             # "two thirds", "seven eighths"; a singular denominator only after "one" ("one third"), never "the third"
             if toks[i].endswith("s") or toks[i] == "halves" or value == 1:
                 value = value / _DENOMS[toks[i]]
                 i += 1
-                out.append((" ".join(toks[start:i]), value, False))
+                out.append((" ".join(toks[start:i]), value, False, None))
                 continue
         pct = i < len(toks) and toks[i] in ("percent", "percentage")
         if pct:
             i += 1
-        out.append((" ".join(toks[start:i]), value, pct))
+        out.append((" ".join(toks[start:i]), value, pct, places))
     return out
 
 
-def _digit_numbers(text: str) -> List[Tuple[str, Fraction, bool]]:
+def _digit_numbers(text: str) -> List[Tuple[str, Fraction, bool, Optional[int]]]:
     out = []
     t = _FRAC_TEX.sub(lambda m: f"{m.group(1)}/{m.group(2)}", text or "")
     for m in _DIGITS.finditer(t):
@@ -100,12 +106,30 @@ def _digit_numbers(text: str) -> List[Tuple[str, Fraction, bool]]:
         v = Fraction(int(whole)) + (Fraction(int(dec), 10 ** len(dec)) if dec else 0)
         if den and int(den):
             v = v / int(den)
-        out.append((m.group(0).strip(), v, bool(pct)))
+        out.append((m.group(0).strip(), v, bool(pct), None if den else (len(dec) if dec else 0)))
     return out
 
 
-def numbers_in(text: str) -> List[Tuple[str, Fraction, bool]]:
+def _numbers_with_places(text: str) -> List[Tuple[str, Fraction, bool, Optional[int]]]:
     return _digit_numbers(text) + _word_numbers(text)
+
+
+def numbers_in(text: str) -> List[Tuple[str, Fraction, bool]]:
+    """(surface, value, is_percent) for every number in `text`, in digits or in words."""
+    return [n[:3] for n in _numbers_with_places(text)]
+
+
+def _round_half_up(v: Fraction, places: int) -> Fraction:
+    scale = 10 ** places
+    return Fraction(math.floor(v * scale + Fraction(1, 2)), scale)
+
+
+def rounds_to(spoken: Fraction, places: Optional[int], have: Set[Fraction]) -> bool:
+    """Whether a source value, rounded half up to the decimal places spoken, is the spoken number. A fraction ("two thirds") has no places
+    and is matched exactly; a source value that already has no more places than were spoken is an exact match, handled by the caller."""
+    if places is None:
+        return False
+    return any(_round_half_up(s, places) == spoken for s in have if s.denominator != 1 or places > 0)
 
 
 # A registry abstract loses its superscripts: "3 × 10^7" arrives as "3 × 107" and "10^8-fold" as "108-fold". A source's 10k after a times sign,
@@ -156,20 +180,21 @@ def check_numbers(script: str, run) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     seen: Set[Tuple[str, str]] = set()
     for s in cc.split_sentences(cc.dialogue_text(_strip_code_sentences(script, run))):
-        for surface, v, pct in numbers_in(s):
+        for surface, v, pct, places in _numbers_with_places(s):
             is_digits = bool(re.search(r"\d", surface))
             if not pct and not is_digits and v.denominator == 1 and v <= SMALL_EXEMPT:
                 continue
             want = v / 100 if pct else v
-            if v in have or want in have:
+            if v in have or want in have or rounds_to(v, places, have):
                 continue
             key = (surface, s)
             if key in seen:
                 continue
             seen.add(key)
             out.append({"check": "numbers", "kind": "number_not_in_sources", "sentence": s, "number": surface,
-                        "message": f"The number \"{surface}\" is not stated in any listed source: \"{s[:220]}\". Use the number exactly as a "
-                                   "source gives it, or leave it out. A rounded number counts as a different number."})
+                        "message": f"The number \"{surface}\" is not stated in any listed source: \"{s[:220]}\". Use the number as a source "
+                                   "gives it, or rounded correctly to the places you say, or leave it out. A number cut short, or put another way "
+                                   "(\"one in five\" for 19%), counts as a different number."})
     return out
 
 
