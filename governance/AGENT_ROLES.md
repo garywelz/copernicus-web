@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.10.1 — November 30, 2026 (adopted on merge of #256; 2.10 adopted on merge of #255)
+**Version:** 2.11 — November 30, 2026 (proposed; adopted on merge of this PR. 2.10.1 adopted on merge of #256; 2.10 on merge of #255)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
@@ -30,11 +30,12 @@ does best.
 |---|---|---|
 | **Gary Welz** | Author, PI, decision-maker | Domain expertise, scientific judgment, strategic vision, final approval on all decisions |
 | **Claude Chat** (claude.ai) | Consultant / strategy | Architecture design, strategy, document drafting, cross-session memory, handoff documents, paper editing, cross-project thinking |
-| **Cursor** | Coding and task agent | Full codebase indexing, multi-file edits, SSH to Jetson, cron deployment, complex git operations, pipeline debugging. Gary's primary coding tool at present. |
+| **Cursor** | Publishing agent; local execution; second coding agent | Prepares publication files (PDF and other formats for preprint servers and journals), works with Gary's desktop materials, SSH to Jetson, cron deployment, local runs and verification. Takes coding tasks under *Load sharing* below. |
 | **Cursor Projects** (coordinator) | Long-running coding work **(evaluating)** | Cursor's lane at a larger unit of work: a cloud coordinator that plans, delegates to subagents, holds context across sessions, and can run recurring work. One Project each for `atap`, `glmp`, `copernicus-web`, `tdap`. See *Cursor Projects* below. |
-| **Claude Code** | Publishing / quality agent **(evaluating)** | Autonomous file reading, targeted single-file edits, HuggingFace deployment, GCS uploads; finds deployment patterns autonomously. Currently the least-utilized tool and under active evaluation for a broader role (see below). |
+| **Claude Code** | Primary coding agent **(evaluating against Cursor)** | Writes and pushes PR branches: tool building, multi-file code changes, GitHub Actions, HuggingFace and GCS deploys under the gated rules. See *Claude Code / Cursor* below. |
 | **ChatGPT** | External AI partner: design and mathematics review | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
 | **OpenAI Codex** | External AI partner: independent code review; tasks Gary assigns | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
+| **Gemini** (Google) | External AI partner: Google Cloud observer **(trial, read-only)** | Sees inside the GCP project through Gemini Cloud Assist: cost, logs, errors, resource configuration. Reports to GitHub; writes nothing. See *External AI partners* below. |
 
 ### Gary + Claude Chat: the decision loop
 High-level decisions — architecture, scope, publication strategy, what to build next —
@@ -42,30 +43,47 @@ are made by Gary in dialogue with Claude Chat. Claude Chat proposes and asks abo
 before proposing solutions; Gary decides. No significant work is executed before this
 dialogue happens.
 
-### Claude Code: current scope and evaluation
-Claude Code is presently the underutilized tool. Its **proven** use so far is targeted,
-self-contained deployment work (single-file HTML edits, HF Space pushes, GCS uploads).
+**Hand-offs come from Claude Chat.** Task blocks for another agent are drafted by Claude
+Chat (or by Gary). Other partners may *propose* work in an Issue, but do not write hand-off
+instructions to another agent. This keeps one voice directing the coding agents.
 
-Its **intended and under-evaluation** role is broader: improving the *quality* of the
-science-suite HuggingFace Spaces — not just deploying them, but improving the writing,
-presentation, and overall polish of each Space. Claude Code can participate in that
-quality work even though high-level decisions remain with Gary and Claude Chat.
+### Claude Code / Cursor — **(evaluating)**
+Changed v2.11 (Gary, 2026-11-30). The working split:
 
-We may also discover or invent other functions for Claude Code as we go. Where its remit
-is not yet settled, this document says **(evaluating)** rather than fixing a boundary
-prematurely.
+- **Claude Code** is the **primary coding agent**: it writes code and pushes PR branches —
+  tool building, multi-file changes, GitHub Actions, and HF/GCS deploys under the gated
+  rules.
+- **Cursor (local)** is the **publishing agent**: it prepares files for preprint servers
+  and journals (PDF and other formats) and works with Gary's desktop materials. It keeps
+  everything tied to the Yoga 9i or the home LAN: SSH to the Jetson, cron, and local runs
+  and verification of the ingest/decode pipeline.
+- **One writer per PR.** The agent that opens a PR is the only one that pushes to it.
+  Others review or comment.
 
-### Cursor / Claude Code boundary — **(evaluating)**
-The working split, subject to revision as we learn:
+**Load sharing.** Claude Code's usage runs out sooner than Cursor's. So Cursor also takes
+coding tasks when **all** of these hold:
+1. the task is well specified, with a hand-off block from Claude Chat that states the
+   acceptance check (a test, a diff to match, a command whose output can be compared);
+2. Claude Code has no open claim on the same file area;
+3. Gary assigns it to Cursor, or Claude Code is near its usage limit and Gary agrees.
 
-- **Cursor** owns anything needing full-repo context or SSH-to-Jetson: multi-file
-  refactors, cron deployment, pipeline debugging, complex git operations.
-- **Claude Code** owns self-contained, per-Space work it can read and act on
-  autonomously: quality improvements, presentation, single-file edits, HF/GCS deploys,
-  and repeatable setup tasks (e.g. wiring a repo to a new Space).
+Design-heavy work, new tools, and work whose acceptance can't be stated in advance stay
+with Claude Code. Every coding PR, from either agent, is cross-reviewed (Codex by
+default).
 
-This boundary is a starting hypothesis, not a rule. Overlap is expected while we evaluate
-where each tool is strongest.
+**Evaluation (pre-registered 2026-11-30).** Gary is comparing the two agents to decide
+whether the split should move. The record is GitHub, not memory:
+- Every PR names its author agent: an `agent:claude-code` or `agent:cursor` label where the
+  repo has labels, and an `Agent: <name>` line in the PR description everywhere.
+- **Measures**, per PR: blocking review findings; review rounds before merge; fixes needed
+  after merge (a follow-up PR that corrects it); and Gary's own estimate of his time
+  (low / medium / high), added when he merges.
+- **Fair comparison.** The two agents now do different kinds of work, so raw totals are not
+  comparable. From time to time Gary gives one small, well-specified coding task to both,
+  each on its own branch, and compares the two PRs; only one is merged.
+- **Review:** monthly. Claude Code tallies the measures with read-only GitHub API queries
+  and posts the tally as an Issue in `copernicus-web`; Gary decides whether to change the
+  split. A result that favours neither agent is reported as such.
 
 ### CI / GitHub Actions ownership — **(evaluating)**
 Established by precedent, not yet a settled rule: **Claude Code authors and maintains
@@ -136,7 +154,23 @@ these are **ChatGPT** and **OpenAI Codex**.
   data is public, blinding also restricts retrieval (see the engine's protocol).
 
 **atap is the first engine to do so** (2026-11-30; atap PR #7, `AGENTS.md` "Partners and
-lanes"). **Cursor's existing lane is unchanged.**
+lanes"). **Cursor's existing lane is unchanged.** (v2.11 later moves Cursor's suite lane;
+see *Claude Code / Cursor*.)
+
+**Gemini: Google Cloud observer — trial (added v2.11).** Gemini is the one partner that can
+see inside the suite's Google Cloud project (`regal-scholar-453620-r7`).
+- **Read-only.** Gemini Cloud Assist runs under Gary's own console sign-in. If Gemini is ever
+  given its own principal (for example the Gemini CLI GitHub Action), that principal gets
+  Viewer-type roles only. No write roles, keys, or deploy rights.
+- **One job during the trial:** a monthly report on cost changes, Cloud Run errors, and
+  anything unusual in Firestore or GCS. Gary posts it, or has it posted, as an Issue in
+  `copernicus-web` labelled `gcp-report`.
+- **No hand-offs, no PRs.** Gemini reports findings; Claude Chat turns any that need action
+  into task blocks.
+- **Repos.** Gemini is not a partner on any engine repo until that engine adds it. A
+  GEMINI.md file, if one is ever added, contains only a pointer to `AGENTS.md`.
+- **Trial ends 2026-12-31.** Gary decides then whether to keep Gemini, widen its job, or drop
+  it. A month with nothing useful in the report is a finding, not a reason to widen access.
 
 ---
 
@@ -515,6 +549,12 @@ silently.
 ---
 
 ## Change log
+- **v2.11** (2026-11-30) — Gary's lane decisions. Claude Code becomes the primary coding
+  agent; Cursor (local) becomes the publishing agent and keeps Jetson, cron and local
+  execution. Adds one writer per PR; *Load sharing* (Cursor takes well-specified coding
+  tasks when Claude Code's usage is short); a pre-registered Claude Code / Cursor evaluation
+  with a monthly tally; hand-offs come from Claude Chat only; and Gemini as a read-only
+  Google Cloud observer on a trial ending 2026-12-31. See `governance/BULLETIN.md` entry 058.
 - **v2.10.1** (2026-11-30) — Added ChatGPT (design and mathematics review) and OpenAI Codex
   (independent code review; tasks Gary assigns) to *The agents* table, consistent with
   *External AI partners* (v2.10). No rule changes. This completes the suite roster that
