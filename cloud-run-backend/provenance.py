@@ -127,6 +127,19 @@ def _validate_one(card: Dict[str, Any], items: Sequence[Dict[str, Any]], texts: 
     return out
 
 
+def is_organisation(name: str) -> bool:
+    """A body, not a person: a collective word ("Institute", "Initiative", "Collaboration"; reference_sections.is_collective) or a word in
+    capitals ("Lean FRO"). Its name is shown whole: cutting it to a "surname" gave "FRO and Initiative" (2026-11-30)."""
+    from reference_sections import is_collective
+    return is_collective(name) or any(len(w) >= 2 and w.isupper() and w.isalpha() for w in (name or "").split())
+
+
+def short_name(name: str) -> str:
+    """A person by surname, a body by its whole name."""
+    n = (name or "").strip()
+    return n if is_organisation(n) or " " not in n else n.split()[-1]
+
+
 def card_hash(card: Dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -142,9 +155,9 @@ def paragraph(card: Dict[str, Any], items: Sequence[Dict[str, Any]], pids: Dict[
         i = by_id.get(item_id) or {}
         a = i.get("authors") or []
         names = a if isinstance(a, list) else [a]
-        lead = (names[0] if names else i.get("title") or "the source")
-        lead = lead.split()[-1] if names and " " in lead else lead
-        return f"{lead}{' et al.' if len(names) > 2 else (' and ' + names[1].split()[-1] if len(names) == 2 else '')} ({pids.get(item_id, '?')}, {i.get('class', '').replace('_', ' ')})"
+        shown = [short_name(n) for n in names[:2]] or [i.get("title") or "the source"]
+        lead = shown[0] + (" et al." if len(names) > 2 else (" and " + shown[1] if len(names) == 2 else ""))
+        return f"{lead} ({pids.get(item_id, '?')}, {i.get('class', '').replace('_', ' ')})"
 
     out = []
     for f in FIELDS:

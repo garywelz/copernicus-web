@@ -473,13 +473,13 @@ async def _add_statement(list_id: str, cls: str, body) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="No such source list")
     doc = snap.to_dict() or {}
     _require_draft(doc)
-    extra = {}
+    extra = {"undated": True} if getattr(body, "undated", False) else {}
     if cls == cs.VERIFICATION_RECORD:
         if not any(i.get("item_id") == body.checks_item_id for i in doc.get("items") or []):
             raise HTTPException(status_code=422, detail="checks_item_id is not an item of this list: add the claim before the record that checked it")
         extra = {"what_checked": body.what_checked, "checked_by": body.checked_by, "checks_item_id": body.checks_item_id}
     try:
-        result = await cst.confirm_statement(cls, body.url, body.title, body.authors, body.date, body.date_source, body.anchor, **extra)
+        result = await cst.confirm_statement(cls, body.url, body.title, body.authors, body.date, body.date_source or "", body.anchor, **extra)
     except cwr.WebReleaseUnavailable as e:
         raise HTTPException(status_code=503, detail=f"The address could not be read, so nothing was added: {e}")
     added, refused = _store_results(list_id, [result])

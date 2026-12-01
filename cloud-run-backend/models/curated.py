@@ -136,7 +136,8 @@ class AddPublicStatement(BaseModel):
     title: str = Field(..., min_length=1, max_length=300)            # a short descriptive title; the record says whether the document carries it
     authors: List[str] = Field(..., min_length=1, max_length=5)        # the person or people (or body) whose statement it is
     date: str = Field(..., max_length=10)
-    date_source: str = Field(..., min_length=1, max_length=120)      # who gives the date: "the statement itself", or a listed source
+    date_source: Optional[str] = Field(None, max_length=120)       # who gives the date: "the statement itself", or a listed source (not with undated)
+    undated: bool = False                                            # the page gives no date of its own: `date` is the day it was read
     anchor: str = Field(..., min_length=1, max_length=300)           # a phrase of 40+ characters copied from the document
 
 

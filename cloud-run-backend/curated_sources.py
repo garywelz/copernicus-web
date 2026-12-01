@@ -490,7 +490,7 @@ def _pin_of(item: Dict[str, Any]) -> Optional[str]:
     return c.get("blob_sha") or (c.get("sha256") if c.get("registry") in ("web_release",) + STATEMENT_CLASSES else None)
 
 
-STATEMENT_HASHED = ("date", "date_source", "authors", "checks_item_id", "what_checked", "checked_by")
+STATEMENT_HASHED = ("date", "date_source", "authors", "checks_item_id", "what_checked", "checked_by", "undated")
 
 
 def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> str:

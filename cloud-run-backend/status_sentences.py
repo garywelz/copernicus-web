@@ -118,6 +118,9 @@ def follow_for(item: Dict[str, Any]) -> Optional[str]:
     klass = item.get("class")
     if klass == cs.PUBLIC_STATEMENT:
         c = item.get("confirmation") or {}
+        if c.get("undated"):
+            # A page that gives no date of its own (Clay's Riemann Hypothesis page): Gary's wording, with the date it was read.
+            return f"The page is undated; it was read on {_readable(c.get('date') or item.get('date'))}."
         return (f"The date, {_readable(c.get('date') or item.get('date'))}, is as given by "
                 f"{c.get('date_source') or 'the statement itself'}.")
     if klass == cs.VERIFICATION_RECORD:

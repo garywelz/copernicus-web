@@ -798,7 +798,8 @@ def collect_violations(naming=None, attribution=None, notation: Sequence[str] = 
                         "message": f"This sentence mentions a WITHDRAWN manuscript without saying it was withdrawn: \"{v['sentence']}\""})
         elif k == "verbatim_run":
             out.append({"check": "verbatim_run", "kind": k, "find": v["quote"], "raw": v,
-                        "message": f"{v['words']} words in a row match a pasted commentary text or a transcribed passage: \"{v['quote']}\". Paraphrase it and attribute it."})
+                        "message": f"{v['words']} words in a row match a source's text (commentary or a passage from eight words, an abstract or attached text "
+                                   f"from twelve): \"{v['quote']}\". Paraphrase it and attribute it."})
         elif k == "spoken_name":
             out.append({"check": "spoken_name", "kind": k, "find": v["sentence"], "raw": v,
                         "message": f"Remove the spoken name (the speakers are HOST and EXPERT and have no names): \"{v['sentence']}\""})
