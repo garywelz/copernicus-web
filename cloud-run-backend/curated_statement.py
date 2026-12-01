@@ -28,7 +28,8 @@ import curated_sources as cs
 import curated_web_release as cwr
 from safe_fetch import FetchRefused, validate_url
 
-EVIDENCE_CHARS = 20_000          # a statement is short; the whole of it (up to this) is what the script is checked against
+EVIDENCE_CHARS = 40_000          # the whole statement is what the script and the provenance card are checked against; Sutherland's
+                                 # verification pages run to 24,000 and 27,000 characters, and their caveats come last (2026-11-30)
 MIN_ANCHOR, MAX_ANCHOR = 40, 300
 MAX_DATE_SOURCE = 120
 MAX_WHAT_CHECKED, MAX_CHECKED_BY = 200, 120

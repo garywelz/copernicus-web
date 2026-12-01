@@ -7,6 +7,7 @@ The card has six fields:
   verified_by   who says they checked it, and how
   formalized    {"system", "what_checked", "by_whom"}: a formal proof, what it covers, who did it
   refereed      whether it has been through peer review, and where
+  status        how a listed source records the problem's standing (Clay's page: "Active"); optional, added 2026-11-30
   status_date   the date the card's statuses were last established
 
 Each field is either NOT STATED - no listed source says it - or a value with at least one SUPPORTING PASSAGE: a quotation from a named listed
@@ -25,9 +26,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import curated_sources as cs
 
-FIELDS = ("posed_by", "found_by", "verified_by", "formalized", "refereed", "status_date")
+FIELDS = ("posed_by", "found_by", "verified_by", "formalized", "refereed", "status", "status_date")
 LABELS = {"posed_by": "Posed by", "found_by": "Found by", "verified_by": "Verified by", "formalized": "Formalized",
-          "refereed": "Refereed", "status_date": "Status as of"}
+          "refereed": "Refereed", "status": "Status", "status_date": "Status as of"}
 NOT_STATED = "not stated"
 MIN_QUOTE_WORDS, MAX_QUOTE_CHARS, MAX_VALUE_CHARS = 3, 400, 300
 FORMALIZED_PARTS = ("system", "what_checked", "by_whom")

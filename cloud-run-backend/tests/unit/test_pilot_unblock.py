@@ -138,3 +138,12 @@ CRITIQUE = P("P4", "Artificial Intelligence Driving Materials Discovery? Perspec
 ])
 def test_a_mention_of_the_shorter_title_names_it_and_a_mention_of_the_longer_names_that(mention, expected):
     assert nwc.match_mention(mention, [GNOME, CRITIQUE]) == expected
+
+
+def test_a_card_may_record_a_status_with_its_quotation_and_it_is_shown_before_the_date():
+    s = statement()
+    card = pv.validate({"status": {"value": "the problem is still open", "support": [{"source": "P1", "quote": "The Riemann Hypothesis is the classic problem"}]},
+                        "status_date": {"value": "2026-11-30"}}, [s], {s["item_id"]: s["evidence_text"]}, {s["item_id"]: "P1"})
+    para = pv.paragraph(card, [s], {s["item_id"]: "P1"})
+    assert para.index("Status: the problem is still open") < para.index("Status as of: 2026-11-30")
+    assert pv.paragraph(pv.validate({}, [s], {s["item_id"]: s["evidence_text"]}, {s["item_id"]: "P1"}), [s], {}).count("no listed source states it") == 7      # every field, the new status field included
