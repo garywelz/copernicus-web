@@ -318,6 +318,21 @@ def _full_title_ranking(mention: Dict[str, Any], pool: Sequence) -> Optional[str
     return None
 
 
+def _whole_title_contained(mention: Dict[str, Any], pool: Sequence) -> Optional[str]:
+    """When one listed title is part of another ("Scaling deep learning for materials discovery" inside "Artificial Intelligence Driving
+    Materials Discovery? Perspective on the Article: Scaling Deep Learning for Materials Discovery"), a mention matches both on shared
+    words and the tie refused the listed paper as unlisted (pilot 3, 2026-11-30: 17 times). The mention names the candidate whose WHOLE title
+    it contains; if several are contained, the one with the longest title, which a mention of the shorter one cannot contain."""
+    said = _words(unhyphenate(" ".join(mention.get("title_words") or []) + " " + (mention.get("quote") or "")))
+    contained = [(len(_words(unhyphenate(c.title))), c.pid) for c, _ in pool if _words(unhyphenate(c.title)) and _words(unhyphenate(c.title)) <= said]
+    if not contained:
+        return None
+    contained.sort(reverse=True)
+    if len(contained) == 1 or contained[0][0] > contained[1][0]:
+        return contained[0][1]
+    return None
+
+
 def match_mention(mention: Dict[str, Any], confirmed: Sequence[Any], named_before: Sequence[str] = ()) -> Optional[str]:
     """pid of the confirmed paper this mention refers to, or None. Deterministic. `named_before` is the pids already matched
     earlier in the same text, used only to resolve a later "Alama's 2011 research" that gives no title."""
@@ -346,6 +361,8 @@ def match_mention(mention: Dict[str, Any], confirmed: Sequence[Any], named_befor
         # than be read as this one.
         elif not names and (title_overlap >= 3 or (tw and tw == _words(c.title))):
             candidates.append((c, title_overlap))
+        elif not names and not tw and len(qw & _words(c.title)) >= 3 and _words(unhyphenate(c.title)) <= _words(unhyphenate(mention.get("quote") or "")):
+            candidates.append((c, len(qw & _words(c.title))))      # the title given whole in the quoted sentence, with no separate title words
     if not candidates and tw:
         # The mention gives a listed title EXACTLY, but an author who is not the listed one. The model credited the conjecture's namesake:
         # "For A Counterexample to Kaplansky's Direct-Finiteness Conjecture in Characteristic Two, OpenAI's catalogue lists a Lean
@@ -363,6 +380,12 @@ def match_mention(mention: Dict[str, Any], confirmed: Sequence[Any], named_befor
             return pid
     if not candidates:
         return None
+    if len(candidates) > 1 and not names:
+        # Matched on titles alone, and more than one fits: the whole title the mention contains decides (before the shortcut below, which is
+        # for a bare "Alama's work" that names an author and no title).
+        contained = _whole_title_contained(mention, candidates)
+        if contained:
+            return contained
     if len(candidates) == 1 or not (year or tw):
         return candidates[0][0].pid  # one fit, or a bare "Alama's work" that names no specific paper
     # Several listed works fit the author and year: the title decides, otherwise nothing is matched (fail closed).
@@ -379,6 +402,9 @@ def match_mention(mention: Dict[str, Any], confirmed: Sequence[Any], named_befor
     whole = _full_title_ranking(mention, pool)
     if whole:
         return whole
+    contained = _whole_title_contained(mention, pool)
+    if contained:
+        return contained
     # No title decides. A mention that gives no title at all ("Alama's 2011 research") refers back to a paper already named
     # in the text, but only when exactly one of the competing papers has been named before it.
     if not tw:
