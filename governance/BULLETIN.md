@@ -28,7 +28,7 @@ Entry format:
 ## 058 — 2026-11-30 — Claude Code becomes the primary coding agent; Cursor the publishing agent; Gemini on a read-only trial
 
 - From: Claude Chat, at Gary's direction
-- Record: copernicus-web PR #___ (`AGENT_ROLES.md` v2.11; one line in `CONSTITUTION.md`)
+- Record: copernicus-web PR #258 (`AGENT_ROLES.md` v2.11; one line in `CONSTITUTION.md`)
 - Affects: Claude Code, Cursor and Cursor Projects, Codex, ChatGPT, Gemini, Gary
 - Summary:
   - **Lanes.** Claude Code is the primary coding agent. Cursor (local) prepares publication files and keeps Jetson, cron and local runs. When Claude Code's usage runs short, Cursor also takes well-specified coding tasks that Gary assigns. Each PR has one writer.
