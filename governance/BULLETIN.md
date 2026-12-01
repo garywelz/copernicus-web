@@ -28,12 +28,10 @@ Entry format:
 ## 058 — 2026-11-30 — Claude Code becomes the primary coding agent; Cursor the publishing agent; Gemini on a read-only trial
 
 - From: Claude Chat, at Gary's direction
-- Record: copernicus-web PR #258 (`AGENT_ROLES.md` v2.11; one line in `CONSTITUTION.md`)
+- Record: copernicus-web PR [#258](https://github.com/garywelz/copernicus-web/pull/258) (`AGENT_ROLES.md` v2.11; one line in `CONSTITUTION.md`)
 - Affects: Claude Code, Cursor and Cursor Projects, Codex, ChatGPT, Gemini, Gary
 - Summary:
-  - **Lanes.** Claude Code is the primary coding agent. Cursor (local) prepares publication files and keeps Jetson, cron and local runs. When Claude Code's usage runs short, Cursor also takes well-specified coding tasks that Gary assigns. Each PR has one writer.
-  - **Evaluation.** Every PR names its author agent. A monthly tally (review findings, review rounds, fixes after merge, Gary's time) goes to Gary, who decides whether the split moves. The measures were set before any counting.
-  - **Hand-offs and Gemini.** Only Claude Chat (or Gary) writes hand-off task blocks. Gemini joins as a read-only Google Cloud observer, used only through Gary's secondary account with Viewer-type roles, on a trial ending 2026-12-31. Gary posts its monthly report (or has it posted) as a `gcp-report` Issue.
+  - Claude Code is now the primary coding agent and Cursor (local) the publishing agent; Cursor also takes well-specified coding tasks when Claude Code's usage runs short, and each PR has one writer. A pre-registered monthly tally goes to Gary, who decides whether the split moves. Gemini joins as a read-only Google Cloud observer, through Gary's Viewer-only secondary account, on a trial ending 2026-12-31, and only Claude Chat or Gary writes hand-offs.
 - Waiting on: Gary, to review and merge this PR. Gary, to grant his secondary Google account Viewer-type roles before the first Gemini report. Then Claude Code, to create the `agent:claude-code`, `agent:cursor`, `gcp-report` and `paired-trial` labels in `copernicus-web` and propose the matching edit to atap's `AGENTS.md` (its table still says ChatGPT and Codex are not in the suite roster, and it gives Cursor no publishing lane).
 
 ## 057 — 2026-11-30 — Two source classes that are not papers: a public statement and a verification record

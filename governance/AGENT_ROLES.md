@@ -57,13 +57,13 @@ Changed v2.11 (Gary, 2026-11-30). The working split:
   and journals (PDF and other formats) and works with Gary's desktop materials. It keeps
   everything tied to the Yoga 9i or the home LAN: SSH to the Jetson, cron, and local runs
   and verification of the ingest/decode pipeline.
-- **One writer per PR.** The agent that opens a PR is the only one that pushes to it.
-  Others review or comment.
+- **One writer per PR.** The agent that opens a PR is the only one that pushes to its head
+  branch. Others review or comment.
 
 **Load sharing.** Claude Code's usage runs out sooner than Cursor's. So Cursor also takes
 coding tasks when **all** of these hold:
-1. the task is well specified, with a hand-off block from Claude Chat that states the
-   acceptance check (a test, a diff to match, a command whose output can be compared);
+1. the task is well specified, with a hand-off block from Claude Chat or Gary that states
+   the acceptance check (a test, a diff to match, a command whose output can be compared);
 2. Claude Code has no open claim on the same file area;
 3. Gary assigns it to Cursor, or Claude Code is near its usage limit and Gary agrees.
 
@@ -77,16 +77,20 @@ whether the split should move. The record is GitHub, not memory:
   repo has labels, and an `Agent: <name>` line in the PR description everywhere.
 - **Measures**, per PR: blocking review findings; review rounds before merge; fixes needed
   after merge (a follow-up PR that corrects it); and Gary's own estimate of his time
-  (low / medium / high), added when he merges.
+  (low / medium / high), added when he merges. Labels and the `Agent:` line go on every
+  coding PR either agent opens. If someone merges for Gary, Gary adds his time estimate in a
+  PR comment; a missing estimate is recorded as missing, not guessed.
 - **Paired trials.** The two agents now do different kinds of work, so raw totals are not
   comparable. From time to time Gary runs a paired trial: one small, well-specified coding
   task given to both. A paired trial is the one exception to one claim per file area: Gary
   opens a single Issue labelled `paired-trial` that names the task and both agents; each
   agent works on its own branch and opens its own draft PR; neither is merged until Gary
-  picks one. The other PR is closed and its branch deleted (rule 14).
+  picks one. The other PR is closed and its branch deleted (rule 14). Paired trials run only
+  with local Cursor in an attended session, never with Cursor Projects. The exception
+  applies in `copernicus-web`; another repo uses it only if its own `AGENTS.md` adopts it.
 - **Review:** monthly. Claude Code tallies the measures with read-only GitHub API queries
-  and posts the tally as an Issue in `copernicus-web`; Gary decides whether to change the
-  split. A result that favours neither agent is reported as such.
+  and posts the tally as an Issue in an attended session in `copernicus-web`; Gary decides
+  whether to change the split. A result that favours neither agent is reported as such.
 
 ### CI / GitHub Actions ownership — **(evaluating)**
 Established by precedent, not yet a settled rule: **Claude Code authors and maintains
@@ -561,7 +565,7 @@ silently.
   agent; Cursor (local) becomes the publishing agent and keeps Jetson, cron and local
   execution. Adds one writer per PR; *Load sharing* (Cursor takes well-specified coding
   tasks when Claude Code's usage is short); a pre-registered Claude Code / Cursor evaluation
-  with a monthly tally; hand-offs come from Claude Chat only; and Gemini as a read-only
+  with a monthly tally; hand-offs come from Claude Chat or Gary; and Gemini as a read-only
   Google Cloud observer on a trial ending 2026-12-31. See `governance/BULLETIN.md` entry 058.
   Revised after Codex's review: paired trials are an explicit exception to one claim per
   file area, and Gemini's read-only status is enforced by a Viewer-only account.
