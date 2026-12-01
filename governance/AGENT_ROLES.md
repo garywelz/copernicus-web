@@ -95,10 +95,10 @@ whether the split should move. The record is GitHub, not memory:
   whether to change the split. A result that favours neither agent is reported as such.
 
 ### CI / GitHub Actions ownership — **(evaluating)**
-Established by precedent, not yet a settled rule: **Claude Code authors and maintains
-GitHub Actions workflows** in any suite repo, as the primary coding agent (v2.12; before
-v2.11 this was limited to repos where it already did self-contained quality or deployment
-work). Workflows need no Jetson/SSH access. First instance: `glmp`'s
+**Claude Code authors and maintains GitHub Actions workflows** in any suite repo, as the
+primary coding agent (v2.12; before v2.11 this was limited to repos where it already did
+self-contained quality or deployment work). Workflows need no Jetson/SSH access. First
+instance: `glmp`'s
 `glmp/.github/workflows/published-drift-check.yml` (added 2026-08-03), a read-only check that curls each
 published artifact and diffs it against the repo source.
 
@@ -174,8 +174,9 @@ see inside the suite's Google Cloud project (`regal-scholar-453620-r7`).
   Cloud Assist, provided that role is itself read-only). Gary's main account is not used
   for the trial. Any other principal Gemini is ever given (for example the Gemini CLI
   GitHub Action) gets the same limit. No write roles, keys, or deploy rights.
-- **Known limit.** A Viewer account cannot see private logs (BULLETIN 053), so the report
-  may miss what only those logs show. Each report states this; silence is not a clean result.
+- **Known limit.** A read-only (Reader) account cannot see private logs (BULLETIN 053), so
+  the report may miss what only those logs show. Each report states this; silence is not a
+  clean result.
 - **One job during the trial:** a monthly report on cost changes, Cloud Run errors, and
   anything unusual in Firestore or GCS. Gary posts it, or has it posted, as an Issue in
   `copernicus-web` labelled `gcp-report`.
