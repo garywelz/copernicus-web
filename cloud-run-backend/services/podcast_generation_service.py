@@ -2651,8 +2651,13 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
                 import review_gates
                 # A generated script was read by the referee inside the pipeline, which also ran the one repair round its agreed objections
                 # get; that read is used here. A supplied script cannot be repaired, so it is read here.
-                referee_result = (hostile_referee.RefereeResult.from_dict(content['referee']) if content.get('referee')
-                                  else await hostile_referee.referee(curated_run, content['script']))
+                # A supplied script is read here and the read is ADVISORY (Gary, 2026-12-01): its objections go to the review packet, which
+                # Gary reads after voicing, and it never holds the episode.
+                if content.get('referee'):
+                    referee_result = hostile_referee.RefereeResult.from_dict(content['referee'])
+                else:
+                    referee_result = await hostile_referee.referee(curated_run, content['script'])
+                    referee_result.advisory = supplied is not None
                 tier_record = review_gates.tier_of(curated_run.items)
                 try:
                     job_ref.update({'referee': referee_result.to_dict(), 'tier': tier_record})

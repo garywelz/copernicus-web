@@ -87,6 +87,10 @@ class RefereeResult:
     dropped: Dict[str, int] = field(default_factory=dict)              # model -> objections whose sentence was not in the script
     errors: Dict[str, str] = field(default_factory=dict)               # model -> why it gave no answer
     members: List[str] = field(default_factory=list)
+    advisory: bool = False                                             # a supplied script: the read informs the packet and never holds
+    reads: int = 1                                                     # how many reads this result combines (two, for a generated script)
+    first_read: Optional[Dict[str, Any]] = None                        # the read before the repair round, as a summary
+    repair_rounds: int = 0
 
     @property
     def agreed(self) -> List[Dict[str, Any]]:
@@ -94,17 +98,52 @@ class RefereeResult:
 
     @property
     def hold(self) -> bool:
-        """The episode is held, not voiced: an objection both judges raised, or a judge that gave no answer (the read did not happen)."""
+        """The episode is held, not voiced: an objection both judges raised (in every read this result combines), or a judge that could not
+        read the script. An advisory read (a supplied script, which Gary reviews in the packet) never holds (Gary, 2026-12-01)."""
+        if self.advisory:
+            return False
         return bool(self.errors) or (HOLD_ON_AGREEMENT and bool(self.agreed))
 
     def to_dict(self) -> Dict[str, Any]:
         return {"members": self.members, "objections": self.objections, "agreed": len(self.agreed), "dropped": self.dropped,
-                "errors": self.errors, "hold": self.hold}
+                "errors": self.errors, "hold": self.hold, "advisory": self.advisory, "reads": self.reads,
+                "first_read": self.first_read, "repair_rounds": self.repair_rounds}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "RefereeResult":
         return cls(objections=list(d.get("objections") or []), dropped=dict(d.get("dropped") or {}), errors=dict(d.get("errors") or {}),
-                   members=list(d.get("members") or []))
+                   members=list(d.get("members") or []), advisory=bool(d.get("advisory")), reads=int(d.get("reads") or 1),
+                   first_read=d.get("first_read"), repair_rounds=int(d.get("repair_rounds") or 0))
+
+    def summary(self) -> Dict[str, Any]:
+        return {"agreed": len(self.agreed), "objections": len(self.objections), "errors": dict(self.errors)}
+
+
+def combine(a: "RefereeResult", b: "RefereeResult") -> "RefereeResult":
+    """Two reads of the same script as one result (Gary, 2026-12-01: the referee is not consistent between reads). Every objection of either
+    read is kept for the packet; an objection is AGREED only if both judges raised it in BOTH reads, so only that can hold the episode."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    for read, res in (("1", a), ("2", b)):
+        for o in res.objections:
+            key = _flat(o["sentence"])
+            match = next((k for k in rows if k in key or key in k), None)
+            row = rows.setdefault(match or key, {"sentence": o["sentence"], "models": [], "kinds": [], "reasons": {}, "agreed_in": []})
+            for m in o.get("models") or []:
+                if m not in row["models"]:
+                    row["models"].append(m)
+            for k in o.get("kinds") or []:
+                if k not in row["kinds"]:
+                    row["kinds"].append(k)
+            for m, r in (o.get("reasons") or {}).items():
+                row["reasons"][f"{m} (read {read})"] = r
+            if o.get("agreed"):
+                row["agreed_in"].append(read)
+    out = list(rows.values())
+    for r in out:
+        r["agreed"] = r["agreed_in"] == ["1", "2"]
+    out.sort(key=lambda r: (not r["agreed"], -len(r["agreed_in"]), r["sentence"]))
+    dropped = {m: a.dropped.get(m, 0) + b.dropped.get(m, 0) for m in set(a.dropped) | set(b.dropped)}
+    return RefereeResult(objections=out, dropped=dropped, errors={**a.errors, **b.errors}, members=a.members or b.members, reads=2)
 
 
 def as_violations(result: "RefereeResult") -> List[Dict[str, Any]]:
@@ -194,7 +233,7 @@ def _openai_call(model: str, api_key: str, post=None) -> LlmCall:
         def go() -> str:
             r = send("https://api.openai.com/v1/chat/completions", headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                      json={"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                           "max_completion_tokens": MAX_OUTPUT_TOKENS, "response_format": {"type": "json_object"}}, timeout=180)
+                           "max_completion_tokens": MAX_OUTPUT_TOKENS, "temperature": 0, "response_format": {"type": "json_object"}}, timeout=180)
             if r.status_code != 200:
                 raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
             choice = r.json()["choices"][0]
