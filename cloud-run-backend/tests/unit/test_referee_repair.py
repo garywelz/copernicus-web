@@ -113,3 +113,10 @@ def test_writer_notes_reach_the_writer_and_are_part_of_what_is_approved():
         raise AssertionError("a changed note must refuse the run")
     except cm.CuratedListError:
         pass
+
+
+def test_ai_as_a_credited_subject_is_not_an_unlisted_source():
+    import curated_attribution as ca
+    router = ca.Router(make_run([preprint(), registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)]))
+    assert router.route("This iterative loop is now being replicated and enhanced by AI.").route != "unlisted_source"
+    assert router.route("Zephyrine said the loop is now replicated.").route == "unlisted_source"
