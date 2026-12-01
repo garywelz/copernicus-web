@@ -28,7 +28,8 @@ import curated_sources as cs
 import curated_web_release as cwr
 from safe_fetch import FetchRefused, validate_url
 
-EVIDENCE_CHARS = 20_000          # a statement is short; the whole of it (up to this) is what the script is checked against
+EVIDENCE_CHARS = 40_000          # the whole statement is what the script and the provenance card are checked against; Sutherland's
+                                 # verification pages run to 24,000 and 27,000 characters, and their caveats come last (2026-11-30)
 MIN_ANCHOR, MAX_ANCHOR = 40, 300
 MAX_DATE_SOURCE = 120
 MAX_WHAT_CHECKED, MAX_CHECKED_BY = 200, 120
@@ -58,7 +59,7 @@ def author_found(authors: Sequence[str], text: str, host: str) -> bool:
 
 
 async def confirm_statement(cls: str, url: str, title: str, authors: Sequence[str], date: str, date_source: str, anchor: str, *,
-                            what_checked: str = "", checked_by: str = "", checks_item_id: str = "", fetch=None,
+                            what_checked: str = "", checked_by: str = "", checks_item_id: str = "", undated: bool = False, fetch=None,
                             pdf_reader: Optional[Callable[[bytes], str]] = None) -> Dict[str, Any]:
     """A confirmed item of class `cls` (public_statement or verification_record), or a refused entry. Raises
     curated_web_release.WebReleaseUnavailable when the address cannot be reached (nothing is known; the route answers 503)."""
@@ -79,6 +80,10 @@ async def confirm_statement(cls: str, url: str, title: str, authors: Sequence[st
         return _refused(cls, url, "bad_authors", "one to five authors (a person or a body), each at most 120 characters")
     if not cs._DATE.match(date or "") or not cs._real_date(date):
         return _refused(cls, url, "bad_date", "the date must be a real date: YYYY, YYYY-MM or YYYY-MM-DD")
+    if undated:
+        if cls != cs.PUBLIC_STATEMENT:
+            return _refused(cls, url, "undated_record", "only a public statement may be undated; a verification record names its date")
+        date_source = date_source or "the day it was read"      # `date` is then the day the page was read
     if not date_source or len(date_source) > MAX_DATE_SOURCE:
         return _refused(cls, url, "bad_date_source", f"say which source gives the date ('{STATEMENT_DOCUMENT_ITSELF}' or a listed source), "
                                                      f"at most {MAX_DATE_SOURCE} characters")
@@ -125,7 +130,7 @@ async def confirm_statement(cls: str, url: str, title: str, authors: Sequence[st
     conf = {"status": cs.CONFIRMED, "source_class": cls, "registry": cls, "url": url, "final_url": res.final_url, "sha256": sha,
             "bytes": len(res.body), "content_type": ctype.split(";")[0].strip().lower(), "fetched_at": fetched_at, "confirmed_at": fetched_at,
             "title": title, "title_in_document": cwr.title_in_text(title, text), "authors": list(authors), "date": date,
-            "date_source": date_source, "anchor": anchor}
+            "date_source": date_source, "anchor": anchor, **({"undated": True} if undated else {})}
     if cls == cs.VERIFICATION_RECORD:
         conf.update({"checks_item_id": checks_item_id.strip(), "what_checked": what_checked, "checked_by": checked_by})
     return {"item_id": cs.item_id(identifiers), "input": url[:cs.MAX_ITEM_CHARS], "class": cls, "added_by": "gary",

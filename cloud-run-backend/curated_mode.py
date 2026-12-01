@@ -354,23 +354,23 @@ class CuratedRun:
         """Every deterministic curated check on a script. A listed title is exempt from the copying check: saying a source's title is naming
         it, not copying its text. Only the title itself is exempt; a run of copied words that goes on past the title is still refused."""
         import review_gates
-        out = cc.run_all(script, self.results(), self.commentary_texts() + self.copy_check_texts(), self.approved_quotes(),
+        out = cc.run_all(script, self.results(), self.commentary_texts() + self.passage_texts(), self.approved_quotes(),
                          titles=self.listed_titles(), items=self.results())
+        out += cc.check_verbatim_runs(script, self.copy_check_texts(), self.approved_quotes(), n=cc.ABSTRACT_RUN_WORDS, titles=self.listed_titles())
         return out + review_gates.check_numbers(script, self)
 
     def copy_check_texts(self) -> List[str]:
-        """Every non-commentary source's own text, for the rule against copying eight or more words in a row: abstracts, the text attached to
-        a company release, statements, and transcribed passages. In a run a passage is part of its item's evidence text (from_list_doc), so
-        each source is one text and a copied run is reported once. A passage is added on its own only where the evidence text lacks it.
-        Commentary is passed separately (commentary_texts)."""
+        """Every non-commentary source's own text WITHOUT its transcribed passage, for the copying rule at ABSTRACT_RUN_WORDS: abstracts,
+        the text attached to a company release, and statements. A transcribed passage is checked at eight words with the commentary
+        (passage_texts); in a run it is appended to its item's evidence text (from_list_doc), so it is taken out here."""
         out: List[str] = []
         for i in self.items:
             if i["class"] == cs.COMMENTARY:
                 continue
             ev, passage = i.get("evidence_text") or "", i.get(PASSAGE_KEY) or ""
-            for t in ([ev] if passage in ev else [ev, passage]):
-                if t and t not in out:
-                    out.append(t)
+            t = ev.replace(passage, " ").strip() if passage else ev
+            if t and t not in out:
+                out.append(t)
         return out
 
     def source_texts(self) -> Dict[str, str]:

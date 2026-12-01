@@ -105,6 +105,8 @@ def _asserted_outside_a_limit(pattern: "re.Pattern[str]", sentence: str) -> bool
 _NOT_PEER_REVIEWED = re.compile(r"\b(?:not|never|without|yet to be|awaiting|pending)\b[^.?!]{0,60}"
                                 r"\b(?:peer[- ]reviewed|peer[- ]review|published|publication)\b", re.I)
 _CLASS_WORD = re.compile(r"\bpreprints?\b", re.I)
+_PEER_REVIEWED_SAID = re.compile(r"\bpeer[- ]reviewed\b", re.I)
+_NEGATED_PEER = re.compile(r"\b(?:not|never|without|yet to be|awaiting|pending|n't)\b[^.?!]{0,40}\bpeer[- ]reviewed\b", re.I)
 # Everything a class-status sentence may say besides the sources' own words. Nothing here asserts a finding.
 _STATUS_VOCAB = {"preprint", "preprints", "peer", "reviewed", "review", "reviews", "publication", "publications", "published",
                  "process", "full", "formal", "formally", "status", "yet", "undergone", "undergo", "undergoing", "journal",
@@ -258,6 +260,26 @@ def _clean(subject: str) -> List[str]:
     return toks
 
 
+_LATIN_EPITHET = re.compile(r"^[a-z]{3,}(?:i|ii|ae|us|um|is|ile|ans|ens|ensis|ica|icum|ata|atum|osa|osum|ella|oides|aris|alis)$")
+_NOT_EPITHET = {"said", "says", "reports", "reported", "writes", "wrote", "notes", "noted", "claims", "claimed", "argues", "argued", "this", "his",
+                "is", "was", "has", "its", "us", "thus", "plus", "focus", "status", "versus", "analysis", "basis", "thesis", "emphasis"}
+
+
+def _without_passage(item) -> str:
+    """An item's own text with its transcribed passage taken out: its abstract, attached text or statement."""
+    ev, passage = item.get("evidence_text") or "", item.get(curated_mode.PASSAGE_KEY) or ""
+    return ev.replace(passage, " ") if passage else ev
+
+
+def is_binomial(sentence: str, toks: Sequence[str]) -> bool:
+    """Whether a capitalised single word is the genus of a species name ("Clostridioides difficile", "Acinetobacter baumannii", "C. difficile"):
+    the next word is a lower-case Latin epithet. An organism is not a person, so it is never an unlisted source."""
+    if len(toks) != 1:
+        return False
+    m = re.search(rf"\b{re.escape(toks[0])}\.?\s+([a-z]+)\b", sentence)
+    return bool(m) and m.group(1) not in _NOT_EPITHET and bool(_LATIN_EPITHET.match(m.group(1)))
+
+
 def credited_subjects(sentence: str) -> List[List[str]]:
     """The capitalised names the sentence credits: before a reporting verb, after 'according to' / 'told', before a possessive remark."""
     found: List[List[str]] = []
@@ -295,6 +317,13 @@ class Router:
         for i in run.items:
             vocab |= set(cc.words(i.get("title") or "")) | set(cc.words(" ".join(i.get("authors") or []))) | set(cc.words(i.get("venue") or ""))
         self.vocab = vocab
+        # The words of each listed source's own text (abstract, attached text, statement, passage). A name that occurs there is that source's
+        # name for its subject - "Robin" in the Nature abstract that introduces it - so a sentence crediting it credits that source, and is
+        # judged as content against it, not refused as an unlisted source (pilot 1, 2026-11-30).
+        # A transcribed passage is left out: a person a passage names is checked by `named_in_credited_passage`, and only when the sentence
+        # credits that passage's source (Gary's rule is the abstract's own names).
+        self.source_text_words = {i["item_id"]: set(cc.words(_without_passage(i)))
+                                  for i in run.items if i["class"] != cs.COMMENTARY}
 
     # -- who the sentence credits -------------------------------------------------------------------------------------------------------------------
     def outlets_named(self, folded: str) -> List[Source]:
@@ -323,6 +352,10 @@ class Router:
                     sources[s.item_id] = s
             elif self.named_in_credited_passage(sentence, keyed):
                 pass                                   # a person or event the credited source's passage names: judged as content, against it
+            elif keyed and any(all(t in w for t in keyed) for w in self.source_text_words.values()):
+                pass                                   # a name a listed source's own text uses ("Robin"): judged as content, against it
+            elif is_binomial(sentence, toks):
+                pass                                   # "Clostridioides difficile": an organism, not a person
             elif not any(t in self.vocab for t in keyed):
                 unknown.append(" ".join(toks))
             elif not any(t in {"lean"} | self.companies or t in _GENERIC_SUBJECTS for t in keyed):
@@ -456,7 +489,7 @@ class Router:
         scientific scrutiny" keeps failing, because "important", "contributions", "scrutiny" are in no source.
         """
         if not _NOT_PEER_REVIEWED.search(sentence):
-            return False, ""
+            return self.peer_reviewed_said(sentence)
         named = [i for i in self.run.items if cc.mentions(sentence, {"item_id": i["item_id"], "title": i.get("title") or "",
                                                                      "authors": i.get("authors") or [], "year": i.get("year")})]
         by_class = [i for i in self.run.items if i["class"] == cs.PREPRINT] if _CLASS_WORD.search(sentence) else []
@@ -482,6 +515,27 @@ class Router:
             return False, ""
         classes = ", ".join(sorted({self.run.pids[i["item_id"]] for i in scope}))
         return True, f"the publication status the list already records for {classes}"
+
+    def peer_reviewed_said(self, sentence: str) -> Tuple[bool, str]:
+        """A sentence that says only that a listed peer-reviewed source is peer reviewed ("The paper X is peer reviewed."): status, on the
+        record, passed. Every source it names must be peer reviewed, and it may carry no other claim. No status line is required for these
+        sources; this only stops a true statement of their status being judged against an abstract that never mentions it."""
+        if not _PEER_REVIEWED_SAID.search(sentence) or _NEGATED_PEER.search(sentence):
+            return False, ""
+        named = [i for i in self.run.items if cc.mentions(sentence, {"item_id": i["item_id"], "title": i.get("title") or "",
+                                                                     "authors": i.get("authors") or [], "year": i.get("year")})
+                 or curated_mode.sentence_credits_item(sentence, i)]
+        if not named or any(i["class"] != cs.PEER_REVIEWED for i in named):
+            return False, ""
+        allowed = set(_STATUS_VOCAB) | {"is", "was", "has", "been", "paper", "article", "study", "journal", "work", "also", "separate"}
+        for i in named:
+            allowed |= set(cc.words(i.get("title") or "")) | set(cc.words(i.get("venue") or ""))
+            for a in (i.get("authors") or []):
+                allowed |= set(cc.words(a))
+        extra = [w for w in cc.words(sentence) if _depossess(w) not in allowed and w not in allowed and not w.isdigit()]
+        if extra:
+            return False, ""
+        return True, "the list records " + ", ".join(sorted({self.run.pids[i["item_id"]] for i in named})) + " as peer reviewed"
 
     # -- routing ----------------------------------------------------------------------------------------------------------------------------------------
     def route(self, sentence: str) -> Routed:
@@ -587,6 +641,17 @@ def _record(r: Routed) -> Dict[str, Any]:
             "reason": r.reason, "route": r.route, "title": None, "authors": [], "year": None, "abstract": None}
 
 
+def _with_record_line(p):
+    """A peer-reviewed paper's source text with its record stated first ("Record: a peer-reviewed journal article in <venue>."), so the judge
+    reads "the peer-reviewed paper X shows ..." against the registry record rather than an abstract that never says it. A copy: the run's own
+    record is unchanged, and no other class is touched."""
+    if getattr(p, "source_class", None) != cs.PEER_REVIEWED:
+        return p
+    import dataclasses
+    venue = f" in {p.venue}" if getattr(p, "venue", None) else ""
+    return dataclasses.replace(p, abstract=f"Record: a peer-reviewed journal article{venue}.\n\n{p.abstract}")
+
+
 async def check_curated_attributions(script: str, run, named_papers: Sequence[Any], llm: LlmCall) -> CuratedAttributionResult:
     result = CuratedAttributionResult()
     router = Router(run)
@@ -596,7 +661,7 @@ async def check_curated_attributions(script: str, run, named_papers: Sequence[An
     await _judge_commentary(commentary, router, llm)
     result.routing = [r for r in routed]
     content_text = "\n".join(r.sentence for r in routed if r.route == "content")
-    papers = [p for p in named_papers if getattr(p, "source_class", None) != cs.COMMENTARY and (getattr(p, "abstract", "") or "").strip()]
+    papers = [_with_record_line(p) for p in named_papers if getattr(p, "source_class", None) != cs.COMMENTARY and (getattr(p, "abstract", "") or "").strip()]
     content = await check_attributions(content_text, papers, llm, source_text=True) if content_text.strip() else AttributionResult()
     for r in routed:
         if r.route in ("commentary", "status", "unlisted_source"):

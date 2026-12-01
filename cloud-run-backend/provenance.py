@@ -7,6 +7,7 @@ The card has six fields:
   verified_by   who says they checked it, and how
   formalized    {"system", "what_checked", "by_whom"}: a formal proof, what it covers, who did it
   refereed      whether it has been through peer review, and where
+  status        how a listed source records the problem's standing (Clay's page: "Active"); optional, added 2026-11-30
   status_date   the date the card's statuses were last established
 
 Each field is either NOT STATED - no listed source says it - or a value with at least one SUPPORTING PASSAGE: a quotation from a named listed
@@ -25,9 +26,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import curated_sources as cs
 
-FIELDS = ("posed_by", "found_by", "verified_by", "formalized", "refereed", "status_date")
+FIELDS = ("posed_by", "found_by", "verified_by", "formalized", "refereed", "status", "status_date")
 LABELS = {"posed_by": "Posed by", "found_by": "Found by", "verified_by": "Verified by", "formalized": "Formalized",
-          "refereed": "Refereed", "status_date": "Status as of"}
+          "refereed": "Refereed", "status": "Status", "status_date": "Status as of"}
 NOT_STATED = "not stated"
 MIN_QUOTE_WORDS, MAX_QUOTE_CHARS, MAX_VALUE_CHARS = 3, 400, 300
 FORMALIZED_PARTS = ("system", "what_checked", "by_whom")
@@ -127,6 +128,19 @@ def _validate_one(card: Dict[str, Any], items: Sequence[Dict[str, Any]], texts: 
     return out
 
 
+def is_organisation(name: str) -> bool:
+    """A body, not a person: a collective word ("Institute", "Initiative", "Collaboration"; reference_sections.is_collective) or a word in
+    capitals ("Lean FRO"). Its name is shown whole: cutting it to a "surname" gave "FRO and Initiative" (2026-11-30)."""
+    from reference_sections import is_collective
+    return is_collective(name) or any(len(w) >= 2 and w.isupper() and w.isalpha() for w in (name or "").split())
+
+
+def short_name(name: str) -> str:
+    """A person by surname, a body by its whole name."""
+    n = (name or "").strip()
+    return n if is_organisation(n) or " " not in n else n.split()[-1]
+
+
 def card_hash(card: Dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -142,9 +156,9 @@ def paragraph(card: Dict[str, Any], items: Sequence[Dict[str, Any]], pids: Dict[
         i = by_id.get(item_id) or {}
         a = i.get("authors") or []
         names = a if isinstance(a, list) else [a]
-        lead = (names[0] if names else i.get("title") or "the source")
-        lead = lead.split()[-1] if names and " " in lead else lead
-        return f"{lead}{' et al.' if len(names) > 2 else (' and ' + names[1].split()[-1] if len(names) == 2 else '')} ({pids.get(item_id, '?')}, {i.get('class', '').replace('_', ' ')})"
+        shown = [short_name(n) for n in names[:2]] or [i.get("title") or "the source"]
+        lead = shown[0] + (" et al." if len(names) > 2 else (" and " + shown[1] if len(names) == 2 else ""))
+        return f"{lead} ({pids.get(item_id, '?')}, {i.get('class', '').replace('_', ' ')})"
 
     out = []
     for f in FIELDS:

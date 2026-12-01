@@ -238,7 +238,8 @@ def test_eight_words_copied_from_an_abstract_are_now_refused():
 def test_text_attached_to_a_company_release_is_covered_too():
     rel = release_item(evidence_text="We give an algorithm that counts satisfying assignments in subexponential time on every input we tried.")
     rn = make_run([rel, registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
-    assert any(v["kind"] == "verbatim_run" for v in rn.checks(script_of("OpenAI says it counts satisfying assignments in subexponential time on every input.")))
+    # twelve or more words from attached text (since 2026-11-30; eight before)
+    assert any(v["kind"] == "verbatim_run" for v in rn.checks(script_of("OpenAI says an algorithm that counts satisfying assignments in subexponential time on every input we tried works.")))
 
 
 # --- title status -----------------------------------------------------------------------------------------------------------------------

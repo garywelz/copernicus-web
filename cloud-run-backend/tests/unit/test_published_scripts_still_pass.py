@@ -134,8 +134,8 @@ def test_a_published_script_reads_aloud_and_is_formatted(name, duration, title):
 PUBLISHED_BEFORE_THE_REVIEW_GATES = ("number_not_in_sources", "verbatim_run")
 REVIEW_GATES_ON_RECORD = {
     "ever-bio-260013": [("number_not_in_sources", "five")],
-    "ever-bio-260014": [("verbatim_run", 9), ("verbatim_run", 9), ("verbatim_run", 10), ("verbatim_run", 8), ("verbatim_run", 18),
-                        ("verbatim_run", 9), ("verbatim_run", 14), ("verbatim_run", 8), ("verbatim_run", 10)],
+    # Since 2026-11-30 a run copied from an abstract counts from twelve words: two of the nine runs recorded at eight remain.
+    "ever-bio-260014": [("verbatim_run", 14), ("verbatim_run", 18)],
     # "seven point one zero three" (7.103205334137 rounded to the places spoken) passes since 2026-11-30; "seven point one zero one eight" is
     # 7.101862832357 cut short, which rounds to 7.1019, so it stays on record.
     "ever-math-260016": [("number_not_in_sources", "seven point one zero one eight")],

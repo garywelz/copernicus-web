@@ -19,6 +19,10 @@ import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 VERBATIM_RUN_WORDS = 8
+# Against a source's own abstract, the text attached to a company release, and a statement's text (Gary, 2026-11-30): technical phrases
+# can be put only so many ways, and at eight words the repair did not converge on any of the four pilots. Passages Gary transcribed and
+# pasted commentary keep eight.
+ABSTRACT_RUN_WORDS = 12
 
 
 class CuratedCheckError(Exception):

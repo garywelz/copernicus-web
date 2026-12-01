@@ -18,6 +18,7 @@ FURTHER_READING_POINTER = ("*Further reading: the other papers reviewed for this
 
 _HEADING = re.compile(r"(?im)^(#{1,3})[ \t]*(references|further reading|bibliography|sources|works cited)[ \t]*$")
 _ANY_HEADING = re.compile(r"(?m)^#{1,3}[ \t]+\S")
+_ANY_HEADING_LEVEL = re.compile(r"(?m)^(#{1,3})[ \t]+\S")
 _STOP = re.compile(r"(?m)^##[ \t]*(?:Hashtags|Episode Details)\b")
 
 
@@ -31,7 +32,10 @@ def strip_model_reference_sections(description: str) -> str:
             out.append(text[pos:])
             break
         out.append(text[pos:m.start()])
-        nxt = _ANY_HEADING.search(text, m.end())
+        # The section runs to the next heading of its own level or higher: its "### Peer-reviewed papers" subsections are part of it. Stopping
+        # at any heading left them behind, so a description rebuilt from one that already had code-built References carried both (2026-11-30).
+        level = len(m.group(1))
+        nxt = next((h for h in _ANY_HEADING_LEVEL.finditer(text, m.end()) if len(h.group(1)) <= level), None)
         if not nxt:
             break
         pos = nxt.start()
