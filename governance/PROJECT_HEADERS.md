@@ -3,7 +3,7 @@
 *Canonical home: `copernicus-web/governance/PROJECT_HEADERS.md`. The text pasted into each
 Claude Project's instructions and each Cursor Project is a snapshot of a block below. When a
 block changes here, re-paste it and post a bulletin entry. If a pasted copy and this file
-disagree, this file wins.* Version 1.4 — 2026-10-16. Governed by the *Shared context
+disagree, this file wins.* Version 1.5 — 2026-12-01 (scheduled runs are read-only). Governed by the *Shared context
 contract* in `governance/AGENT_ROLES.md` v2.0.
 
 Every URL is written out in full on purpose: Claude Chat can only fetch URLs that appear
@@ -23,7 +23,7 @@ At the start of every task, fetch these live with plain fetches (no cache-buster
 - https://raw.githubusercontent.com/garywelz/copernicus-web/main/AGENTS.md
 - https://raw.githubusercontent.com/garywelz/copernicus-web/main/governance/SUITE_REORG_PLAN.md
 
-Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. Jetson/cron/pipeline work belongs to Cursor running locally, not to you. Do not post automated messages to Slack.
+Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. A scheduled or trigger-started run may only read; anything else waits for an attended session. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. Jetson/cron/pipeline work belongs to Cursor running locally, not to you. Do not post automated messages to Slack.
 
 Write-back: any decision or learning that should outlive this Project gets proposed as a change to AGENTS.md, a governance doc, or BULLETIN.md in a draft PR. Your own learned context binds no other agent.
 
@@ -42,7 +42,7 @@ At the start of every task, fetch these live with plain fetches (no cache-buster
 - https://raw.githubusercontent.com/garywelz/glmp/main/AGENTS.md
 - https://raw.githubusercontent.com/garywelz/glmp/main/docs/GLMP_MASTER_TODO.md
 
-Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. You cannot reach the Jetson; scout, decoder, FIMO, and ingest work belongs to Cursor running locally. Do not post automated messages to Slack.
+Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. A scheduled or trigger-started run may only read; anything else waits for an attended session. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. You cannot reach the Jetson; scout, decoder, FIMO, and ingest work belongs to Cursor running locally. Do not post automated messages to Slack.
 
 Write-back: any decision or learning that should outlive this Project gets proposed as a change to AGENTS.md, a governance doc, or BULLETIN.md in a draft PR. Your own learned context binds no other agent.
 
@@ -61,7 +61,7 @@ At the start of every task, fetch these live with plain fetches (no cache-buster
 - https://raw.githubusercontent.com/garywelz/atap/main/AGENTS.md
 - https://raw.githubusercontent.com/garywelz/copernicus-web/main/governance/SUITE_REORG_PLAN.md
 
-Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. Do not post automated messages to Slack.
+Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. A scheduled or trigger-started run may only read; anything else waits for an attended session. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design. Do not post automated messages to Slack.
 
 Write-back: any decision or learning that should outlive this Project gets proposed as a change to AGENTS.md, a governance doc, or BULLETIN.md in a draft PR. Your own learned context binds no other agent.
 
@@ -81,7 +81,7 @@ At the start of every task, fetch these live with plain fetches (no cache-buster
 - https://raw.githubusercontent.com/garywelz/tdap/main/AGENTS.md
 - https://raw.githubusercontent.com/garywelz/tdap/main/docs/research_focus.json
 
-Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design; TDAP corpus writes are done by Gary's local agents with copernicus-web tooling. Do not post automated messages to Slack.
+Autonomy (governance/AGENT_ROLES.md, "Cursor Projects"; also follow its "Session rules"): read-only work may run unprompted; everything else comes back as a DRAFT PR on a branch, whose description is the proposal. A scheduled or trigger-started run may only read; anything else waits for an attended session. Never merge or push to main, force-push, push to HF Spaces, write to GCS/Firestore, bulk-delete, edit cron, or deploy. You have no credentials for those, by design; TDAP corpus writes are done by Gary's local agents with copernicus-web tooling. Do not post automated messages to Slack.
 
 Shared-engine rules: research questions in docs/research_focus.json change only with the collaborator's confirmation — draft, don't decide. Never commit unpublished work, data, or correspondence. Do not add the collaborator's name or contact details to any public file unless Gary asks.
 

@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.11 — November 30, 2026 (proposed; adopted on merge of #258. 2.10.1 adopted on merge of #256; 2.10 on merge of #255)
+**Version:** 2.12 — December 1, 2026 (proposed; adopted on merge of this PR. 2.11 adopted on merge of #258)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
@@ -45,7 +45,9 @@ dialogue happens.
 
 **Hand-offs come from Claude Chat.** Task blocks for another agent are drafted by Claude
 Chat (or by Gary). Other partners may *propose* work in an Issue, but do not write hand-off
-instructions to another agent. This keeps one voice directing the coding agents.
+instructions to another agent. This keeps one voice directing the coding agents. A hand-off
+block is the instruction; the work it produces travels as a commit or PR, which the
+receiving agent fetches fresh (rule 6) instead of trusting the hand-off's description of it.
 
 ### Claude Code / Cursor — **(evaluating)**
 Changed v2.11 (Gary, 2026-11-30). The working split:
@@ -73,8 +75,8 @@ default).
 
 **Evaluation (pre-registered 2026-11-30).** Gary is comparing the two agents to decide
 whether the split should move. The record is GitHub, not memory:
-- Every PR names its author agent: an `agent:claude-code` or `agent:cursor` label where the
-  repo has labels, and an `Agent: <name>` line in the PR description everywhere.
+- Every coding PR names its author agent: an `agent:claude-code` or `agent:cursor` label
+  where the repo has labels, and an `Agent: <name>` line in the PR description everywhere.
 - **Measures**, per PR: blocking review findings; review rounds before merge; fixes needed
   after merge (a follow-up PR that corrects it); and Gary's own estimate of his time
   (low / medium / high), added when he merges. Labels and the `Agent:` line go on every
@@ -94,9 +96,9 @@ whether the split should move. The record is GitHub, not memory:
 
 ### CI / GitHub Actions ownership — **(evaluating)**
 Established by precedent, not yet a settled rule: **Claude Code authors and maintains
-GitHub Actions workflows** for repos it already does self-contained quality/deployment
-work in — this fits the same "reads and acts autonomously on a single repo" profile as
-its other work, and needs no Jetson/SSH access. First instance: `glmp`'s
+GitHub Actions workflows** in any suite repo, as the primary coding agent (v2.12; before
+v2.11 this was limited to repos where it already did self-contained quality or deployment
+work). Workflows need no Jetson/SSH access. First instance: `glmp`'s
 `glmp/.github/workflows/published-drift-check.yml` (added 2026-08-03), a read-only check that curls each
 published artifact and diffs it against the repo source.
 
@@ -161,17 +163,17 @@ these are **ChatGPT** and **OpenAI Codex**.
   data is public, blinding also restricts retrieval (see the engine's protocol).
 
 **atap is the first engine to do so** (2026-11-30; atap PR #7, `AGENTS.md` "Partners and
-lanes"). **Cursor's existing lane is unchanged.** (v2.11 later moves Cursor's suite lane;
+lanes"). **v2.10 left Cursor's lane unchanged.** (v2.11 later moves Cursor's suite lane;
 see *Claude Code / Cursor*.)
 
 **Gemini: Google Cloud observer — trial (added v2.11).** Gemini is the one partner that can
 see inside the suite's Google Cloud project (`regal-scholar-453620-r7`).
 - **Read-only, enforced by permissions.** Gemini Cloud Assist is used only while signed in
-  as Gary's secondary Google account, which holds Viewer-type roles only (project Viewer and
-  Billing Account Viewer, plus any role Google requires to use Cloud Assist, provided that
-  role is itself read-only). Gary's main account is not used for the trial. Any other
-  principal Gemini is ever given (for example the Gemini CLI GitHub Action) gets the same
-  limit. No write roles, keys, or deploy rights.
+  as a dedicated Google account used only for this trial, which holds Viewer-type roles
+  only (project Reader and Billing Account Viewer, plus any role Google requires to use
+  Cloud Assist, provided that role is itself read-only). Gary's main account is not used
+  for the trial. Any other principal Gemini is ever given (for example the Gemini CLI
+  GitHub Action) gets the same limit. No write roles, keys, or deploy rights.
 - **Known limit.** A Viewer account cannot see private logs (BULLETIN 053), so the report
   may miss what only those logs show. Each report states this; silence is not a clean result.
 - **One job during the trial:** a monthly report on cost changes, Cloud Run errors, and
@@ -561,6 +563,12 @@ silently.
 ---
 
 ## Change log
+- **v2.12** (2026-12-01) — Closes Issue #259. Claude Code may author GitHub Actions
+  workflows in any suite repo. Clarifies that a hand-off block is the instruction and the
+  commit or PR is what's handed off; that agent labels apply to coding PRs; and that the
+  Gemini account is a dedicated one holding Reader (Google's current name for the
+  read-only basic role). See `governance/BULLETIN.md` entry 059 and
+  `governance/PROJECT_HEADERS.md` v1.5.
 - **v2.11** (2026-11-30) — Gary's lane decisions. Claude Code becomes the primary coding
   agent; Cursor (local) becomes the publishing agent and keeps Jetson, cron and local
   execution. Adds one writer per PR; *Load sharing* (Cursor takes well-specified coding
