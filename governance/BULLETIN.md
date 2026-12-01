@@ -32,9 +32,9 @@ Entry format:
 - Affects: Claude Code, Cursor and Cursor Projects, Codex, ChatGPT, Gemini, Gary
 - Summary:
   - **Lanes.** Claude Code is the primary coding agent. Cursor (local) prepares publication files and keeps Jetson, cron and local runs. When Claude Code's usage runs short, Cursor also takes well-specified coding tasks that Gary assigns. Each PR has one writer.
-  - **Evaluation.** Every PR names its author agent. A monthly tally (review findings, review rounds, fixes after merge, Gary's time) decides whether the split moves. The measures were set before any counting.
-  - **Hand-offs and Gemini.** Only Claude Chat (or Gary) writes hand-off task blocks. Gemini joins as a read-only Google Cloud observer, posting a monthly `gcp-report` Issue, on a trial ending 2026-12-31.
-- Waiting on: Gary, to review and merge this PR. Then Claude Code, to create the `agent:claude-code`, `agent:cursor` and `gcp-report` labels in `copernicus-web` and propose the matching edit to atap's `AGENTS.md` (its table still says ChatGPT and Codex are not in the suite roster, and it gives Cursor no publishing lane).
+  - **Evaluation.** Every PR names its author agent. A monthly tally (review findings, review rounds, fixes after merge, Gary's time) goes to Gary, who decides whether the split moves. The measures were set before any counting.
+  - **Hand-offs and Gemini.** Only Claude Chat (or Gary) writes hand-off task blocks. Gemini joins as a read-only Google Cloud observer, used only through Gary's secondary account with Viewer-type roles, on a trial ending 2026-12-31. Gary posts its monthly report (or has it posted) as a `gcp-report` Issue.
+- Waiting on: Gary, to review and merge this PR. Gary, to grant his secondary Google account Viewer-type roles before the first Gemini report. Then Claude Code, to create the `agent:claude-code`, `agent:cursor`, `gcp-report` and `paired-trial` labels in `copernicus-web` and propose the matching edit to atap's `AGENTS.md` (its table still says ChatGPT and Codex are not in the suite roster, and it gives Cursor no publishing lane).
 
 ## 057 — 2026-11-30 — Two source classes that are not papers: a public statement and a verification record
 

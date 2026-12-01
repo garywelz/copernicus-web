@@ -78,9 +78,12 @@ whether the split should move. The record is GitHub, not memory:
 - **Measures**, per PR: blocking review findings; review rounds before merge; fixes needed
   after merge (a follow-up PR that corrects it); and Gary's own estimate of his time
   (low / medium / high), added when he merges.
-- **Fair comparison.** The two agents now do different kinds of work, so raw totals are not
-  comparable. From time to time Gary gives one small, well-specified coding task to both,
-  each on its own branch, and compares the two PRs; only one is merged.
+- **Paired trials.** The two agents now do different kinds of work, so raw totals are not
+  comparable. From time to time Gary runs a paired trial: one small, well-specified coding
+  task given to both. A paired trial is the one exception to one claim per file area: Gary
+  opens a single Issue labelled `paired-trial` that names the task and both agents; each
+  agent works on its own branch and opens its own draft PR; neither is merged until Gary
+  picks one. The other PR is closed and its branch deleted (rule 14).
 - **Review:** monthly. Claude Code tallies the measures with read-only GitHub API queries
   and posts the tally as an Issue in `copernicus-web`; Gary decides whether to change the
   split. A result that favours neither agent is reported as such.
@@ -159,9 +162,14 @@ see *Claude Code / Cursor*.)
 
 **Gemini: Google Cloud observer — trial (added v2.11).** Gemini is the one partner that can
 see inside the suite's Google Cloud project (`regal-scholar-453620-r7`).
-- **Read-only.** Gemini Cloud Assist runs under Gary's own console sign-in. If Gemini is ever
-  given its own principal (for example the Gemini CLI GitHub Action), that principal gets
-  Viewer-type roles only. No write roles, keys, or deploy rights.
+- **Read-only, enforced by permissions.** Gemini Cloud Assist is used only while signed in
+  as Gary's secondary Google account, which holds Viewer-type roles only (project Viewer and
+  Billing Account Viewer, plus any role Google requires to use Cloud Assist, provided that
+  role is itself read-only). Gary's main account is not used for the trial. Any other
+  principal Gemini is ever given (for example the Gemini CLI GitHub Action) gets the same
+  limit. No write roles, keys, or deploy rights.
+- **Known limit.** A Viewer account cannot see private logs (BULLETIN 053), so the report
+  may miss what only those logs show. Each report states this; silence is not a clean result.
 - **One job during the trial:** a monthly report on cost changes, Cloud Run errors, and
   anything unusual in Firestore or GCS. Gary posts it, or has it posted, as an Issue in
   `copernicus-web` labelled `gcp-report`.
@@ -555,6 +563,8 @@ silently.
   tasks when Claude Code's usage is short); a pre-registered Claude Code / Cursor evaluation
   with a monthly tally; hand-offs come from Claude Chat only; and Gemini as a read-only
   Google Cloud observer on a trial ending 2026-12-31. See `governance/BULLETIN.md` entry 058.
+  Revised after Codex's review: paired trials are an explicit exception to one claim per
+  file area, and Gemini's read-only status is enforced by a Viewer-only account.
 - **v2.10.1** (2026-11-30) — Added ChatGPT (design and mathematics review) and OpenAI Codex
   (independent code review; tasks Gary assigns) to *The agents* table, consistent with
   *External AI partners* (v2.10). No rule changes. This completes the suite roster that
