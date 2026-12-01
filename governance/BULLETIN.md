@@ -25,6 +25,15 @@ Entry format:
 
 ---
 
+## 058 — 2026-11-30 — Claude Code becomes the primary coding agent; Cursor the publishing agent; Gemini on a read-only trial
+
+- From: Claude Chat, at Gary's direction
+- Record: copernicus-web PR [#258](https://github.com/garywelz/copernicus-web/pull/258) (`AGENT_ROLES.md` v2.11; one line in `CONSTITUTION.md`)
+- Affects: Claude Code, Cursor and Cursor Projects, Codex, ChatGPT, Gemini, Gary
+- Summary:
+  - Claude Code is now the primary coding agent and Cursor (local) the publishing agent; Cursor also takes well-specified coding tasks when Claude Code's usage runs short, and each PR has one writer. A pre-registered monthly tally goes to Gary, who decides whether the split moves. Gemini joins as a read-only Google Cloud observer, through Gary's Viewer-only secondary account, on a trial ending 2026-12-31, and only Claude Chat or Gary writes hand-offs.
+- Waiting on: Gary, to review and merge this PR. Gary, to grant his secondary Google account Viewer-type roles before the first Gemini report. Then Claude Code, to create the `agent:claude-code`, `agent:cursor`, `gcp-report` and `paired-trial` labels in `copernicus-web` and propose the matching edit to atap's `AGENTS.md` (its table still says ChatGPT and Codex are not in the suite roster, and it gives Cursor no publishing lane).
+
 ## 057 — 2026-11-30 — Two source classes that are not papers: a public statement and a verification record
 
 - From: Gary

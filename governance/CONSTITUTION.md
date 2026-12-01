@@ -79,8 +79,7 @@ Truth lives in the stack, not in chat and not in uploaded snapshots:
 - **Review diffs before committing. Never force-push or rewrite history.**
 - **Treat a clearly marked limit as a finding**, not a failure to paper over
   (the Copernican ethos, applied to engineering).
-- **Agent lanes** follow `governance/AGENT_ROLES.md`: Claude Code owns publishing / HF /
-  polish; Cursor owns Jetson / SSH and multi-file pipeline work.
+- **Agent lanes** follow `governance/AGENT_ROLES.md`, which alone defines them.
 - **When drafting prompts**, use role + task + context: *"You are a [specific
   perspective]. I need this to [what it needs to do]. Here's the situation:
   [specific context that matters]."*
