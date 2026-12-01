@@ -28,7 +28,7 @@ Entry format:
 ## 059 — 2026-12-01 — Issue #259 closed: workflow scope, scheduled runs read-only, wording fixes
 
 - From: Claude Chat, at Gary's direction
-- Record: copernicus-web PR #___ (`AGENT_ROLES.md` v2.12; `PROJECT_HEADERS.md` v1.5)
+- Record: copernicus-web PR [#262](https://github.com/garywelz/copernicus-web/pull/262) (`AGENT_ROLES.md` v2.12; `PROJECT_HEADERS.md` v1.5)
 - Affects: Claude Code, Cursor Projects, Gary
 - Summary:
   - Claude Code may now author GitHub Actions workflows in any suite repo; Jetson, cron and pipeline workflows stay with Cursor, and only read-only checks run unattended. Scheduled or trigger-started Cursor Project runs may only read. The rest are wording fixes from Codex's review of #258, plus "Reader" in place of the legacy "Viewer" role for the Gemini trial account, which was set up and verified read-only on 2026-12-01 (see #259).

@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.12 — December 1, 2026 (proposed; adopted on merge of this PR. 2.11 adopted on merge of #258)
+**Version:** 2.12 — December 1, 2026 (proposed; adopted on merge of #262. 2.11 adopted on merge of #258)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
