@@ -31,7 +31,7 @@ does best.
 | **Gary Welz** | Author, PI, decision-maker | Domain expertise, scientific judgment, strategic vision, final approval on all decisions |
 | **Claude Chat** (claude.ai) | Consultant / strategy | Architecture design, strategy, document drafting, cross-session memory, handoff documents, paper editing, cross-project thinking |
 | **Cursor** | Publishing agent; local execution; second coding agent | Prepares publication files (PDF and other formats for preprint servers and journals), works with Gary's desktop materials, SSH to Jetson, cron deployment, local runs and verification. Takes coding tasks under *Load sharing* below. |
-| **Cursor Projects** (coordinator) | Long-running coding work **(evaluating)** | Cursor's lane at a larger unit of work: a cloud coordinator that plans, delegates to subagents, holds context across sessions, and can run recurring work. One Project each for `atap`, `glmp`, `copernicus-web`, `tdap`. See *Cursor Projects* below. |
+| **Cursor Projects** (coordinator) | Long-running work in Cursor's lane **(evaluating)** | Cursor's lane at a larger unit of work: a cloud coordinator that plans, delegates to subagents, holds context across sessions, and can run recurring work. One Project each for `atap`, `glmp`, `copernicus-web`, `tdap`. See *Cursor Projects* below. |
 | **Claude Code** | Primary coding agent **(evaluating against Cursor)** | Writes and pushes PR branches: tool building, multi-file code changes, GitHub Actions, HuggingFace and GCS deploys under the gated rules. See *Claude Code / Cursor* below. |
 | **ChatGPT** | External AI partner: design and mathematics review | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
 | **OpenAI Codex** | External AI partner: independent code review; tasks Gary assigns | Added on engines that adopt it with Gary's approval (atap first). Follows the engine's `AGENTS.md`. See *External AI partners* below. |
@@ -94,7 +94,7 @@ its other work, and needs no Jetson/SSH access. First instance: `glmp`'s
 published artifact and diffs it against the repo source.
 
 This does **not** extend to workflows that touch Jetson, cron, or the ingest/decode
-pipeline — that stays Cursor's, per the boundary above.
+pipeline — that stays Cursor's, per *Claude Code / Cursor* above.
 
 **Read-only vs. side-effecting CI is the load-bearing distinction, not "who wrote it":**
 - A read-only check (drift detection, link validation, lint) can run unattended on a
@@ -112,7 +112,7 @@ sessions, and can run recurring work or react to Slack, schedule, and PR trigger
 exist, paralleling the repos of the same names: `atap`, `glmp`, `copernicus-web`,
 `tdap` (created 2026-09-27). The `tdap` coordinator also follows the shared-engine
 rules in `tdap/AGENTS.md`. They are **the Cursor lane at a larger unit of work, not a new lane** —
-the Cursor / Claude Code boundary above still applies.
+the *Claude Code / Cursor* split above still applies.
 
 **Starting autonomy** (the most conservative setting; widen only by amending this section):
 - **Without per-run approval:** read-only work only — repo analysis, audits, read-only
