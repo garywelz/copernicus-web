@@ -169,7 +169,10 @@ def paragraph(card: Dict[str, Any], items: Sequence[Dict[str, Any]], pids: Dict[
             continue
         value = v["value"]
         if f == "formalized":
-            value = f"{value['system']}, covering {value['what_checked']}, by {value['by_whom']}"
+            by = value["by_whom"]
+            # "by not named" (2026-11-30): a by_whom that says it is not stated is said as such, not as a name
+            by_part = f"who did it is {by}" if re.match(r"^(?:not|no)\b", by, re.I) else f"by {by}"
+            value = f"{value['system']}, covering {value['what_checked']}, {by_part}"
         sup = "; ".join(f"{who(s['item_id'])}: “{s['quote']}”" for s in v.get("support") or [])
         out.append(f"{label}: {value}" + (f" — {sup}." if sup else "."))
     return "\n".join(out)

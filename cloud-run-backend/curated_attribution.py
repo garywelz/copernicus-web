@@ -345,6 +345,10 @@ class Router:
             if all(t in {"lean"} | self.companies for t in low):
                 continue                               # the company whose release is listed, or the catalogue: not a person to check
             keyed = [t for t in low if len(t) >= 3]
+            if not keyed:
+                # "enhanced by AI", "as it says": no word of three letters or more names anybody to check. With nothing left, the tests
+                # below fell through to "unknown" and refused the sentence as crediting an unlisted source "AI" (pilot 1, 2026-12-01).
+                continue
             hit = [s for s in self.sources if any(t in self.person_index[s.item_id] for t in keyed)]
             if hit:
                 hit.sort(key=lambda s: -sum(s.text.lower().count(t) for t in keyed))

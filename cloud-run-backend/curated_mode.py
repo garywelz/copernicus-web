@@ -211,6 +211,7 @@ class CuratedRun:
     pids: Dict[str, str] = field(default_factory=dict)   # item_id -> P number, for the model only
     title: Optional[str] = None                     # the producer's own title for the episode, if given; otherwise the model writes one
     reporting_text: str = ""                        # normalised text of the outlets, authors and notes whose NAMES may be used as a reporting attribution (set by the pipeline)
+    writer_notes: str = ""                          # Gary's requirements for this list's script, approved with the list (shown to the writer verbatim)
 
     # --- building ----------------------------------------------------------------------------------------------------------
     @classmethod
@@ -221,7 +222,7 @@ class CuratedRun:
         if doc.get("status") != "approved" or not doc.get("list_hash"):
             raise CuratedListError("the source list is not approved")
         items = cs.approved_items(doc.get("items") or [])
-        if cs.list_hash(doc["pin"], doc.get("items") or []) != doc["list_hash"]:
+        if cs.list_hash(doc["pin"], doc.get("items") or [], doc.get("writer_notes")) != doc["list_hash"]:
             raise CuratedListError("the source list no longer matches the hash it was approved with")
         ok, counts = cs.minimum_check(items)
         if not ok:
@@ -287,7 +288,8 @@ class CuratedRun:
         for i in items:
             display_case_item(i)
         pids = {i["item_id"]: f"P{n}" for n, i in enumerate(items, start=1)}
-        return cls(list_id=doc["list_id"], list_hash=doc["list_hash"], pin=dict(doc["pin"]), topic=t, items=items, pids=pids, title=(title or "").strip() or None)
+        return cls(list_id=doc["list_id"], list_hash=doc["list_hash"], pin=dict(doc["pin"]), topic=t, items=items, pids=pids, title=(title or "").strip() or None,
+                   writer_notes=(doc.get("writer_notes") or "").strip())
 
     # --- the sources as the existing machinery sees them ----------------------------------------------------------------------
     def confirmed_papers(self) -> List["pc.ConfirmedPaper"]:
@@ -438,6 +440,8 @@ class CuratedRun:
             for pid, i in texts:
                 lines += [f"<<<EXCERPT [{pid}] {i.get('title') or ''}", i["evidence_text"], ">>>"]
             lines.append("Never copy eight or more consecutive words from an excerpt. Paraphrase.")
+        if self.writer_notes:
+            lines += ["", "**THE PRODUCER'S REQUIREMENTS FOR THIS EPISODE (follow them exactly):**", self.writer_notes]
         lines.append("")
         return "\n".join(lines)
 

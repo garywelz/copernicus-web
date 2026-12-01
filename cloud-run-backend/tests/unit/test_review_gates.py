@@ -416,7 +416,7 @@ def test_the_referee_reads_the_final_text_before_any_speech_is_requested_and_a_h
     import os
     src = open(os.path.join(os.path.dirname(cm.__file__), "services", "podcast_generation_service.py"), encoding="utf-8").read()
     final_checks = src.index("limit_metrics = await self._verify_with_union(")
-    referee_call = src.index("referee_result = await hostile_referee.referee(curated_run, content['script'])")
+    referee_call = src.index("referee_result = (hostile_referee.RefereeResult.from_dict(content['referee']) if content.get('referee')")
     hold = src.index("raise hostile_referee.RefereeHold(referee_result)")
     first_speech = src.index("job_ref.update({'tts_started_at': datetime.utcnow().isoformat()})")
     assert final_checks < referee_call < hold < first_speech

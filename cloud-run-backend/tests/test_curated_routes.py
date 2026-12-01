@@ -120,8 +120,8 @@ def add(list_id, canned, raws_to_items):
 # --- admin key on every route ---------------------------------------------------------------------------------------------------------
 def test_every_route_on_the_router_needs_the_admin_key():
     routes_ = [r for r in router.routes if hasattr(r, "methods")]
-    assert len(routes_) == 28       # + release text (2), + a chapter, + a journal article with its passage, + attach and clear a passage (2),
-    # + a public statement, + a verification record, + the window, + the provenance card (set and read), + the review packet
+    assert len(routes_) == 29       # + release text (2), + a chapter, + a journal article with its passage, + attach and clear a passage (2),
+    # + a public statement, + a verification record, + the window, + the provenance card (set and read), + the review packet, + writer notes
     with patch.object(auth, "get_admin_api_key", return_value="test-key"), patch.object(routes, "db", FakeDB()):
         for r in routes_:
             path = r.path.replace("{list_id}", "L").replace("{item_id}", "I")
@@ -636,7 +636,7 @@ import curated_script  # noqa: E402
 
 
 def stub_generation(**over):
-    async def fake(request, context, check_llm, writer_llm, job_id="", on_rejection=None, with_metadata=True, sleep=None):
+    async def fake(request, context, check_llm, writer_llm, job_id="", on_rejection=None, with_metadata=True, sleep=None, referee_calls=None):
         fake.args = {"topic": request.topic, "duration": request.duration, "level": request.expertise_level, "title": context.curated.title,
                      "with_metadata": with_metadata, "job_id": job_id, "on_rejection": on_rejection}
         return curated_pipeline.CuratedGeneration(

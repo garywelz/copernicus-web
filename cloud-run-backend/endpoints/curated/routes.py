@@ -23,7 +23,7 @@ import curated_web_release as cwr
 import openai_math_index as omi
 import paper_confirmation as pc
 from config.database import db
-from models.curated import (AddPublicStatement, AddVerificationRecord, SetProvenance, SetWindow,
+from models.curated import (AddPublicStatement, AddVerificationRecord, SetProvenance, SetWindow, SetWriterNotes,
                              AddCommentary, AddCompanyRelease, AddPaperWithPassage, AttachPassage, AddPaperWithSuppliedAbstract, AddScholarlyChapter, AddSourceItems, AttachReleaseText,
                             CheckSuppliedScript, CreateSourceList, GenerateCuratedEpisode, OverrideItemClass, SetCheckedBy)
 from models.podcast import PodcastRequest
@@ -523,6 +523,23 @@ async def set_window(list_id: str, body: SetWindow):
     return _mutate(list_id, apply)
 
 
+@router.post("/api/admin/curated/lists/{list_id}/writer-notes")
+async def set_writer_notes(list_id: str, body: SetWriterNotes):
+    """Requirements for this list's script, shown to the writer word for word. Draft lists only: the notes are part of the list hash, so
+    approving the list approves them. An empty text removes them."""
+    _require_db()
+    text = " ".join((body.notes or "").split())
+
+    def apply(doc: Dict[str, Any]):
+        _require_draft(doc)
+        if text:
+            doc["writer_notes"] = text
+        else:
+            doc.pop("writer_notes", None)
+        return {"list_id": list_id, "writer_notes": text or None}
+    return _mutate(list_id, apply)
+
+
 def _duration(body, doc: Dict[str, Any]) -> str:
     return body.duration or doc.get("window") or DEFAULT_WINDOW
 
@@ -644,7 +661,7 @@ async def approve_list(list_id: str):
         if not ok:
             raise HTTPException(status_code=422, detail={"message": f"At least {cs.MIN_NON_COMMENTARY} confirmed non-commentary sources "
                                                          "are needed; commentary never counts", "counts": counts})
-        doc["list_hash"] = cs.list_hash(doc["pin"], items)
+        doc["list_hash"] = cs.list_hash(doc["pin"], items, doc.get("writer_notes"))
         doc["status"] = "approved"
         doc["approved_at"] = _now()
         return {"list_id": list_id, "status": "approved", "list_hash": doc["list_hash"], "counts": counts, "pin": doc["pin"]}
@@ -735,8 +752,9 @@ async def dry_run_script(body: GenerateCuratedEpisode):
             "limits": {"min_words": calculate_minimum_words_for_duration(_duration(body, doc)), "max_words": calculate_maximum_words_for_duration(_duration(body, doc))},
             "duration": _duration(body, doc)}
     try:
+        import hostile_referee
         gen = await curated_pipeline.generate_curated_content(request, context, make_gemini_llm_call(key), curated_pipeline.make_writer_llm(key),
-                                                              job_id="dry-run", with_metadata=True)
+                                                              job_id="dry-run", with_metadata=True, referee_calls=hostile_referee.production_calls())
     except curated_script.ScriptPipelineError as e:
         refused = getattr(e, "script", "") or ""
         return {**base, "status": "failed", "error_type": type(e).__name__, "error": str(e),
@@ -752,7 +770,7 @@ async def dry_run_script(body: GenerateCuratedEpisode):
     return {**base, "status": "ok", "words": len(script.split()), "tts_characters": len(script), "title": gen.content["title"],
             "description": gen.content["description"], "plan": gen.plan, "section_words": {k: len(v.split()) for k, v in gen.sections.items()},
             "script": script, "notes": gen.notes, "checks": gen.naming_attempts, "trace": gen.trace, "rejection_count": len(gen.rejections),
-            "model_calls": gen.model_calls, "model_calls_total": sum(gen.model_calls.values())}
+            "model_calls": gen.model_calls, "model_calls_total": sum(gen.model_calls.values()), "referee": getattr(gen, "referee", None)}
 
 
 def _supplied_answer(answer: Dict[str, Any], job_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

@@ -3,7 +3,7 @@ flagged and high-risk sentences, each next to its evidence.
 
 A sentence is in the packet when the hostile referee objected to it, or when it carries one of the risks a listener would rely on:
   number      a number (checked against the sources by review_gates, shown here so Gary sees each one against its source)
-  ai_claim    a claim about an AI system or a company: who posed, found, verified or formalized something
+  ai_claim    an AI system or a company with a provenance verb: posed, found, discovered, verified, formalized, designed by, credited to
   status      a status word: peer review, verified, proved, certified, formalized, preprint, withdrawn
   quotation   words in quotation marks
   secondhand  a report of a report ("as X reports", "according to")
@@ -24,6 +24,9 @@ import curated_sources as cs
 WINDOW_WORDS = 60
 _AI = re.compile(r"\b(?:AI|A\.I\.|artificial intelligence|Claude|Anthropic|OpenAI|Google|DeepMind|Gemini|GPT[\w.-]*|language models?|LLMs?|"
                  r"agents?|multi-agent|co-?scientist|model(?:s)? (?:found|wrote|proposed|discovered)|neural network|deep learning|machine learning)\b", re.I)
+# The flag is for claims about who did what (Gary, 2026-12-01): an AI or company term alone matched nearly every sentence of an AI-discovery
+# episode (60 of 77 in pilot 3's packet).
+_PROVENANCE = re.compile(r"\b(?:posed|found|discovered|verified|formali[sz]ed|designed by|credited to)\b", re.I)
 _STATUS = re.compile(r"\bpeer[- ]review\w*|\bverif\w+|\bprov(?:ed|en|es)\b|\bcertif\w+|\bformali[sz]\w*|\bmachine[- ]checked|\bpre-?prints?\b|"
                      r"\bwithdr(?:awn|ew|awal)\b|\bretract\w*|\brefereed\b|\bLean\b", re.I)
 _QUOTE = re.compile(r"[“\"][^”\"]{3,}[”\"]")
@@ -38,7 +41,7 @@ def risks(sentence: str, run) -> List[str]:
             if re.search(r"\d", n[0]) or n[2] or n[1].denominator != 1 or n[1] > review_gates.SMALL_EXEMPT]
     if nums:
         out.append("number")
-    if _AI.search(sentence):
+    if _AI.search(sentence) and _PROVENANCE.search(sentence):
         out.append("ai_claim")
     if _STATUS.search(sentence):
         out.append("status")

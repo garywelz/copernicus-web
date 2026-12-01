@@ -2353,12 +2353,16 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
         check_llm = make_gemini_llm_call(google_key)
         writer_llm = curated_pipeline.make_writer_llm(google_key)
         try:
-            gen = await curated_pipeline.generate_curated_content(request, research_context, check_llm, writer_llm, job_id=job_id, on_rejection=on_rejection)
+            import hostile_referee
+            gen = await curated_pipeline.generate_curated_content(request, research_context, check_llm, writer_llm, job_id=job_id, on_rejection=on_rejection,
+                                                                  referee_calls=hostile_referee.production_calls())
         except Exception as e:
             structured_logger.error("Curated script pipeline failed", job_id=job_id, error_type=type(e).__name__)
             raise
         self._last_naming_attempts, self._last_rejections = gen.naming_attempts, gen.rejections
         self._last_curated_trace = gen.trace
+        if gen.referee is not None:
+            gen.content['referee'] = gen.referee          # the referee's read of the generated script, after its repair round (see the pre-audio hook)
         structured_logger.info("Curated script accepted", job_id=job_id, words=len(gen.content['script'].split()), checks=len(gen.naming_attempts))
         return gen.content, gen.naming_result, gen.naming_attempts
 
@@ -2645,7 +2649,10 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
                 # read it - holds the episode: nothing is voiced, and the objections are on the job for the review packet.
                 import hostile_referee
                 import review_gates
-                referee_result = await hostile_referee.referee(curated_run, content['script'])
+                # A generated script was read by the referee inside the pipeline, which also ran the one repair round its agreed objections
+                # get; that read is used here. A supplied script cannot be repaired, so it is read here.
+                referee_result = (hostile_referee.RefereeResult.from_dict(content['referee']) if content.get('referee')
+                                  else await hostile_referee.referee(curated_run, content['script']))
                 tier_record = review_gates.tier_of(curated_run.items)
                 try:
                     job_ref.update({'referee': referee_result.to_dict(), 'tier': tier_record})
