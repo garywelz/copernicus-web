@@ -101,6 +101,23 @@ class RefereeResult:
         return {"members": self.members, "objections": self.objections, "agreed": len(self.agreed), "dropped": self.dropped,
                 "errors": self.errors, "hold": self.hold}
 
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "RefereeResult":
+        return cls(objections=list(d.get("objections") or []), dropped=dict(d.get("dropped") or {}), errors=dict(d.get("errors") or {}),
+                   members=list(d.get("members") or []))
+
+
+def as_violations(result: "RefereeResult") -> List[Dict[str, Any]]:
+    """The objections BOTH judges raised, as violations the writer's repair can act on. A single judge's objection is never one: it goes to
+    the review packet only (Gary, 2026-12-01)."""
+    out = []
+    for o in result.agreed:
+        reasons = "; ".join(f"{m}: {r}" for m, r in (o.get("reasons") or {}).items())
+        out.append({"check": "referee", "kind": "agreed_objection", "find": o["sentence"], "raw": o,
+                    "message": f"Two independent referees object to this sentence ({', '.join(o.get('kinds') or [])}): \"{o['sentence'][:220]}\". "
+                               f"Their reasons: {reasons[:500]}. Rewrite it to say only what the source it credits states, or remove it."})
+    return out
+
 
 def parse(reply: str, script: str) -> (List[Dict[str, Any]], int):
     """The objections in one reply whose sentence occurs in the script, and how many were dropped because it did not."""

@@ -56,6 +56,8 @@ class CuratedGeneration:
     plan: List[Dict[str, Any]]
     final_violations: List[Dict[str, Any]] = field(default_factory=list)
     model_calls: Dict[str, int] = field(default_factory=dict)
+    referee: Optional[Dict[str, Any]] = None          # the referee's last read (hostile_referee.RefereeResult.to_dict), if it ran
+    referee_repair_rounds: int = 0
 
 
 def quote_sources(run) -> List[str]:
@@ -86,19 +88,20 @@ def diagnostics(diag: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def generate_curated_content(request, research_context, check_llm: csr.LlmCall, writer_llm: csr.LlmCall, job_id: str = "", on_rejection=None,
-                                   with_metadata: bool = True, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> CuratedGeneration:
+                                   with_metadata: bool = True, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                                   referee_calls: Optional[Dict[str, Any]] = None) -> CuratedGeneration:
     """Notes, plan, sections, repair, metadata. Raises csr.NotesError / csr.ScriptRepairFailed (fail closed) or any model error that outlasts the
     transient retries; a pipeline error carries `.diagnostics` (see `diagnostics`). `check_llm` is the temperature-0 JSON call the existing checks use;
     `writer_llm` writes the sections."""
     diag: Dict[str, Any] = {}
     try:
-        return await _generate(request, research_context, check_llm, writer_llm, job_id, on_rejection, with_metadata, sleep, diag)
+        return await _generate(request, research_context, check_llm, writer_llm, job_id, on_rejection, with_metadata, sleep, diag, referee_calls)
     except csr.ScriptPipelineError as e:
         e.diagnostics = diagnostics(diag)
         raise
 
 
-async def _generate(request, research_context, check_llm, writer_llm, job_id, on_rejection, with_metadata, sleep, diag) -> CuratedGeneration:
+async def _generate(request, research_context, check_llm, writer_llm, job_id, on_rejection, with_metadata, sleep, diag, referee_calls=None) -> CuratedGeneration:
     run = research_context.curated
     confirmed = research_context.confirmed_papers
     min_words = calculate_minimum_words_for_duration(request.duration)
@@ -207,6 +210,37 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
         raise
     script = result.script
 
+    # The hostile referee (Gary, 2026-12-01): objections BOTH judges raise feed one repair round, then every check runs again and the referee
+    # reads the repaired script. A script that fails a check after that repair fails closed; agreed objections that remain HOLD the episode in
+    # the job, before any audio. Single-judge objections never enter repair: they go to the review packet.
+    referee_record, referee_rounds = None, 0
+    if referee_calls is not None:
+        import hostile_referee
+        first = await hostile_referee.referee(run, script, calls=referee_calls, sleep=sleep)
+        last = first
+        if first.agreed and not first.errors:
+            referee_rounds = 1
+            viol = hostile_referee.as_violations(first)
+            reject([{"attempt": state["checks"], "check": "referee", "kind": "agreed_objection", "sentence": v["find"]} for v in viol])
+            by, lost = csr.locate(viol, builder.sections)
+            repaired = []
+            for key, vs in by.items():
+                section = next(s for s in plan if s.key == key)
+                new = await builder.repair_section(section, builder.sections[key], vs)
+                if new is not None:
+                    builder.sections[key] = new
+                    repaired.append(key)
+            builder.trace.append({"stage": "referee_repair", "agreed": len(viol), "repaired": repaired, "unlocated": len(lost)})
+            if repaired:
+                after = await builder.violations_of(builder.sections)
+                if after:
+                    raise csr.ScriptRepairFailed(after, builder.assemble(builder.sections))
+                script = builder.assemble(builder.sections)
+                last = await hostile_referee.referee(run, script, calls=referee_calls, sleep=sleep)
+        referee_record = last.to_dict()
+        referee_record["first_read"] = {"agreed": len(first.agreed), "objections": len(first.objections), "errors": first.errors}
+        referee_record["repair_rounds"] = referee_rounds
+
     description_fallback = f"This episode looks at {request.topic}. The sources are listed under References."
 
     async def validate(title: str, description: str) -> List[str]:
@@ -231,7 +265,8 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
                "significance": research_context.significance}
     return CuratedGeneration(content=content, naming_result=state["naming"], naming_attempts=attempts, rejections=rejections,
                              trace=notes_trace + result.trace + meta_trace, sections=result.sections, notes=[n.to_dict() for n in notes],
-                             plan=[s.to_dict() for s in plan], final_violations=result.checks_final, model_calls=dict(calls))
+                             plan=[s.to_dict() for s in plan], final_violations=result.checks_final, model_calls=dict(calls),
+                             referee=referee_record, referee_repair_rounds=referee_rounds)
 
 
 # --- a script supplied by an editor -------------------------------------------------------------------------------------------------------------

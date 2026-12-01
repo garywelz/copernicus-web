@@ -148,6 +148,12 @@ class AddVerificationRecord(AddPublicStatement):
     checked_by: str = Field(..., min_length=1, max_length=120)
 
 
+class SetWriterNotes(BaseModel):
+    """Requirements Gary sets for the script of one list, shown to the writer word for word (e.g. "Give the quasi-RH manuscript's 'remains
+    open' its date, 30 September 2026, and say it before the 20 November claim"). Part of what is approved: draft lists only."""
+    notes: str = Field(..., min_length=0, max_length=1500)
+
+
 class SetWindow(BaseModel):
     """The episode length a list is generated at when the request names none, e.g. "20-30 minutes" for a long-form episode."""
     window: str = Field(..., min_length=1, max_length=40)

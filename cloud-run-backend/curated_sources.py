@@ -493,7 +493,7 @@ def _pin_of(item: Dict[str, Any]) -> Optional[str]:
 STATEMENT_HASHED = ("date", "date_source", "authors", "checks_item_id", "what_checked", "checked_by", "undated")
 
 
-def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> str:
+def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]], writer_notes: Optional[str] = None) -> str:
     """sha256 over the pin and the approved items (class, identity, title, evidence text), independent of order and of timestamps.
     Any edit to what is approved changes it; a re-confirmation that changes nothing material does not."""
     rows = sorted(({"id": i["item_id"], "class": i["class"], "key": item_key(i["identifiers"]), "title": i.get("title"),
@@ -511,5 +511,8 @@ def list_hash(pin: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> str:
                     "blob_sha": _pin_of(i), "status": i.get("result_status"),
                     "checked_by": i.get("checked_by")}
                    for i in approved_items(items)), key=lambda r: r["id"])
-    body = json.dumps({"pin": {"repo": pin.get("repo"), "commit": pin.get("commit")}, "items": rows}, sort_keys=True, separators=(",", ":"))
+    payload = {"pin": {"repo": pin.get("repo"), "commit": pin.get("commit")}, "items": rows}
+    if writer_notes:                          # present only on a list that has notes, so no earlier list's hash changes
+        payload["writer_notes"] = writer_notes
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode()).hexdigest()
