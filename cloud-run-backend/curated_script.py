@@ -395,7 +395,12 @@ SHOW_RULES = (
     "century\", \"long-standing\"), never date a problem or a conjecture, never say what a community thinks, accepts or will do (\"the "
     "mathematical community\", \"widely accepted\", \"experts believe\"), and never judge the work (\"important contribution\", "
     "\"breakthrough\", \"significant step forward\", \"partial resolution\", \"promising\", \"remarkable\"). Use such a term only where a "
-    "source's own words use it. Where you have nothing sourced to say about importance or history, say nothing.")
+    "source's own words use it. Where you have nothing sourced to say about importance or history, say nothing. "
+    # Writer rules, Gary 2026-12-01 (pilots 4 and 1): the writer kept discussing what peer review would add and claiming unnamed "specific" findings.
+    "NEVER discuss peer review, publication or validation - what it would add, what comes next, how much more a reviewed paper can be "
+    "trusted - beyond the one status sentence written for each source. NEVER say that a source found, identified or reports \"specific\" "
+    "things (findings, insights, interactions, candidates) without naming them as the source names them; if you cannot name them, do not "
+    "mention them.")
 
 
 def system_prompt(run, plan: Sequence[Section], notes: Sequence[Note], banned: str = "") -> str:

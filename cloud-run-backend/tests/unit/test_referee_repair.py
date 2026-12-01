@@ -120,3 +120,8 @@ def test_ai_as_a_credited_subject_is_not_an_unlisted_source():
     router = ca.Router(make_run([preprint(), registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)]))
     assert router.route("This iterative loop is now being replicated and enhanced by AI.").route != "unlisted_source"
     assert router.route("Zephyrine said the loop is now replicated.").route == "unlisted_source"
+
+
+def test_the_writer_is_told_the_peer_review_and_specific_findings_rules():
+    assert "NEVER discuss peer review, publication or validation" in csr.SHOW_RULES
+    assert "without naming them as the source names them" in csr.SHOW_RULES
