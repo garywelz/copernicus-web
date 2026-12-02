@@ -194,13 +194,37 @@ def _sentences(script: str):
                 yield s
 
 
+def _title_forms(rec: Dict[str, Any]) -> set:
+    """A title as compared: flattened, as stored and as spoken."""
+    t = (rec.get("title") or "").strip()
+    if not t:
+        return set()
+    from speakable import speakable
+    return {f for f in (_flat(t), _flat(speakable(t))) if f}
+
+
 def _names_this_one(sentence: str, item_id: str, results: Dict[str, Dict[str, Any]]) -> bool:
     """Whether `sentence` names THIS source rather than a sibling whose title shares its words. Of every source the sentence could be
     read as naming, the one whose title it carries most of wins; a tie names none of them, so nothing is charged on a guess."""
     # A title carried whole decides, before any word counting: "A preprint paper 1" and "A preprint paper 2" differ only in a digit, and
     # the word comparison drops digits, so counting words cannot tell them apart while reading plainly can.
     flat = _flat(sentence)
-    whole = [iid for iid, rec in results.items() if (rec.get("title") or "").strip() and _flat(rec["title"]) in flat]
+    # A title is compared as stored and as spoken: a LaTeX title ("$`\Re s\gt 7/8`$") is said "real part of s greater than 7 over 8", and the
+    # status line uses the spoken form (2026-12-01).
+    forms = {iid: _title_forms(rec) for iid, rec in results.items()}
+    whole = [iid for iid in forms if any(f in flat for f in forms[iid])]
+    # Several titles can be carried whole at once on the zeta list (2026-12-01): "Riemann Hypothesis" (Clay's page) sits inside other titles
+    # and inside the words of their status lines. A status line names its source in quotation marks, so a title the sentence QUOTES decides;
+    # failing that, a title carried only because it is part of a longer one is dropped.
+    if len(whole) > 1:
+        quoted = [_flat(q) for q in re.findall(r"[“\"]([^”\"]{3,})[”\"]", sentence or "")]
+        in_quotes = [iid for iid in whole if any(f == q or f in q for f in forms[iid] for q in quoted)]
+        if in_quotes:
+            longest = max(len(max(forms[iid], key=len)) for iid in in_quotes)
+            in_quotes = [iid for iid in in_quotes if len(max(forms[iid], key=len)) == longest]
+        if len(in_quotes) == 1:
+            return in_quotes[0] == item_id
+        whole = [iid for iid in whole if not any(o != iid and any(f in g and f != g for f in forms[iid] for g in forms[o]) for o in whole)]
     if len(whole) == 1:
         return whole[0] == item_id
     scored = []
