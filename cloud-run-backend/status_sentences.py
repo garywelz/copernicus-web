@@ -13,6 +13,7 @@ Nothing here calls a model, so the same script and the same list always give the
 """
 import re
 from typing import Any, Dict, List, Optional, Sequence
+from urllib.parse import urlparse
 
 import curated_checks as cc
 import curated_sources as cs
@@ -60,6 +61,9 @@ def clause_for(item: Dict[str, Any], status: str) -> Optional[str]:
         return None
     # The two classes that are not papers (BULLETIN 057). Their lines are Gary's, word for word; the second sentence of each is `follow_for`.
     if klass == cs.PUBLIC_STATEMENT:
+        institution = own_page_institution(item)
+        if institution:
+            return own_page_clause(institution)
         return PUBLIC_STATEMENT_CLAUSE
     if klass == cs.VERIFICATION_RECORD:
         c = item.get("confirmation") or {}
@@ -88,6 +92,47 @@ def clause_for(item: Dict[str, Any], status: str) -> Optional[str]:
             return f"has not been peer reviewed, and a cited source reports that it was checked" + _as_of(item)
         return "has not been peer reviewed or independently checked" + _as_of(item)
     return None
+
+
+def _statement_url(item: Dict[str, Any]) -> str:
+    c = item.get("confirmation") or {}
+    ids = item.get("identifiers") or {}
+    return str(ids.get("statement_url") or c.get("final_url") or c.get("url") or item.get("url") or "")
+
+
+def own_page_institution(item: Dict[str, Any]) -> Optional[str]:
+    """The institution whose OWN page this public statement is, or None.
+
+    A page an institution publishes stating its own rules or its own listing is not one party's announcement about another's work: it is
+    the institution of record saying what it itself holds. "A public statement by its author or authors, not a paper, and it has not been
+    peer reviewed" is true of Clay's rules page and of its Riemann Hypothesis listing, but it tells a listener nothing about where the page
+    comes from, and "has not been peer reviewed" of an institution's own rules invites the thought that it ought to have been. The line for
+    such a page says whose page it is instead (BULLETIN 060, amending 057).
+
+    The test is deliberately narrow, because the wording vouches for the page: ONE author, that author an organisation rather than a
+    person, and the address the page was fetched from on that organisation's own domain. A declaration several people signed, a statement
+    by a person, and an organisation's statement hosted elsewhere all keep the ordinary public-statement line.
+    """
+    authors = [str(a).strip() for a in (item.get("authors") or []) if str(a).strip()]
+    if len(authors) != 1:
+        return None
+    name = authors[0]
+    from provenance import is_organisation
+    if not is_organisation(name):
+        return None
+    host = urlparse(_statement_url(item)).netloc.lower()
+    host = host[4:] if host.startswith("www.") else host
+    if not host:
+        return None
+    flat = re.sub(r"[^a-z0-9]", "", host)
+    return name if any(w.lower() in flat for w in re.findall(r"[A-Za-z]{4,}", name)) else None
+
+
+def own_page_clause(name: str) -> str:
+    """"the Clay Mathematics Institute's own page" / "Anthropic's own page": an article only where the name takes one."""
+    from reference_sections import is_collective
+    article = "the " if is_collective(name) and not name.lower().startswith("the ") else ""
+    return f"{article}{name}'s own page"
 
 
 PUBLIC_STATEMENT_CLAUSE = "a public statement by its author or authors, not a paper, and it has not been peer reviewed"
@@ -154,7 +199,10 @@ def sentence_for(item: Dict[str, Any], status: str) -> Optional[str]:
     clause = clause_for(item, status)
     if clause is None:
         return None
-    verb = "was" if clause.startswith("withdrawn") else ("is" if clause.startswith(("a preprint", "a public statement", "a verification record")) else "")
+    # "is" before a clause that names what the source IS ("a preprint", "the Clay Mathematics Institute's own page"); nothing before a
+    # clause that is already a predicate ("has not been peer reviewed ...").
+    names_a_kind = clause.startswith(("a preprint", "a public statement", "a verification record", "a chapter")) or clause.endswith("own page")
+    verb = "was" if clause.startswith("withdrawn") else ("is" if names_a_kind else "")
     follow = follow_for(item)
     return f"“{_title(item)}” {verb + ' ' if verb else ''}{clause}." + (f" {follow}" if follow else "")
 
