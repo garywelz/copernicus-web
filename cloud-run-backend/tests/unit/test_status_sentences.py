@@ -278,3 +278,26 @@ def test_the_collective_verdict_is_also_the_same_twice():
     assert first == ss.check(script, FakeRun([PREPRINT, PREPRINT_B, JOURNAL]))
     for _ in range(4):
         assert ss.check(script, run) == first
+
+
+def test_a_title_inside_a_longer_title_is_not_named_by_a_sentence_naming_the_longer_one():
+    clay = item("c1", cs.PUBLIC_STATEMENT, "Riemann Hypothesis", authors=["Clay Mathematics Institute"])
+    fro = item("c2", cs.VERIFICATION_RECORD, "Lean verification of the Riemann Hypothesis", authors=["Lean FRO"])
+    run = FakeRun([clay, fro])
+    res = {r["item_id"]: r for r in run.results()}
+    s = "“Lean verification of the Riemann Hypothesis” is a verification record, dated 21 November 2026."
+    assert ss._names_this_one(s, "c2", res) and not ss._names_this_one(s, "c1", res)
+    alone = "“Riemann Hypothesis” is a public statement by its author or authors."
+    assert ss._names_this_one(alone, "c1", res) and not ss._names_this_one(alone, "c2", res)
+
+
+def test_a_latex_title_is_named_by_its_spoken_form_and_a_quoted_title_beats_one_in_the_lines_words():
+    qrh = item("q1", cs.COMPANY_RELEASE, "The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $`\Re s\gt 7/8`$")
+    clay = item("q2", cs.PUBLIC_STATEMENT, "Riemann Hypothesis", authors=["Clay Mathematics Institute"])
+    rec = item("q3", cs.VERIFICATION_RECORD, "RH Lean proof: verification files", authors=["Andrew Sutherland"])
+    run = FakeRun([qrh, clay, rec])
+    res = {r["item_id"]: r for r in run.results()}
+    spoken = "“The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane real part of s greater than 7 over 8” has not been peer reviewed."
+    assert ss._names_this_one(spoken, "q1", res) and not ss._names_this_one(spoken, "q2", res)
+    line = "“RH Lean proof: verification files” is a verification record: it reports a check of the Lean proof of the Riemann Hypothesis."
+    assert ss._names_this_one(line, "q3", res) and not ss._names_this_one(line, "q2", res)
