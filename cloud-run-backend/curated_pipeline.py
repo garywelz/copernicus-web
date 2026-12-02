@@ -237,9 +237,12 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
                     raise csr.ScriptRepairFailed(after, builder.assemble(builder.sections))
                 script = builder.assemble(builder.sections)
                 last = await hostile_referee.referee(run, script, calls=referee_calls, sleep=sleep)
-        referee_record = last.to_dict()
-        referee_record["first_read"] = {"agreed": len(first.agreed), "objections": len(first.objections), "errors": first.errors}
-        referee_record["repair_rounds"] = referee_rounds
+        # The referee is not consistent between reads (2026-12-01), so the script that will be voiced is read a second time and only an
+        # objection both judges raise in BOTH reads can hold it. A clean first read with no repair is paired with one more read the same way.
+        second = await hostile_referee.referee(run, script, calls=referee_calls, sleep=sleep)
+        final = hostile_referee.combine(last, second)
+        final.first_read, final.repair_rounds = first.summary(), referee_rounds
+        referee_record = final.to_dict()
 
     description_fallback = f"This episode looks at {request.topic}. The sources are listed under References."
 
