@@ -659,7 +659,13 @@ def _with_record_line(p):
 async def check_curated_attributions(script: str, run, named_papers: Sequence[Any], llm: LlmCall) -> CuratedAttributionResult:
     result = CuratedAttributionResult()
     router = Router(run)
-    sentences = cc.split_sentences(cc.dialogue_text(script))
+    # The status sentences and their follow sentences are written by `status_sentences`, not by the writer, so they are not claims to test
+    # against a source: "The page is undated; it was read on 30 November 2026." says when WE read the page, which no source can state. The
+    # router sends a sentence to the status route on its status vocabulary, and a follow sentence carries none, so it reached the model as
+    # content and was reported as an unsupported attribution - on a sentence no script can change (zeta, 2026-12-03). `check_numbers`
+    # already drops the same text for the same reason.
+    from review_gates import _strip_code_sentences
+    sentences = cc.split_sentences(cc.dialogue_text(_strip_code_sentences(script, run)))
     routed = [router.route(s) for s in sentences]
     commentary = [r for r in routed if r.route == "commentary"]
     await _judge_commentary(commentary, router, llm)

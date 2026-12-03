@@ -292,6 +292,14 @@ def is_own_subject(mention: Dict[str, Any], confirmed: Sequence[Any], text: str)
     return bool(said) and any(said <= _words(unhyphenate(c.title)) for c in confirmed)
 
 
+def title_forms(title: str) -> List[str]:
+    """A listed title as it can appear in a script: as stored and, for a title holding LaTeX, as spoken."""
+    from speakable import speakable
+    title = title or ""
+    spoken = speakable(title)
+    return [title] if spoken == title else [title, spoken]
+
+
 def _all_words(s: str) -> set:
     """Every word, short ones kept. `_words` drops anything under four letters, which is what makes two titles that differ only in "Two"
     and "Odd" compare equal."""
@@ -371,8 +379,21 @@ def match_mention(mention: Dict[str, Any], confirmed: Sequence[Any], named_befor
         # as misattributed, which `persons_credited` reports in its own right. Exactness matters: a work that merely shares words with a
         # listed title stays unlisted.
         # Both sides must split dashes the same way: "Direct-Finiteness" is one token in `tw` and two in an unhyphenated title.
+        # A LaTeX title is compared as stored and as spoken: "$`\Re s\gt 7/8`$" is said "real part of s greater than 7 over 8", and the model
+        # can credit the hypothesis's namesake ("Riemann"), which sends the mention here; comparing the stored form alone refused the listed
+        # manuscript in some reads and not others (zeta, 2026-12-01).
         said_u = _words(unhyphenate(" ".join(mention.get("title_words") or [])))
-        exact = [c for c in confirmed if said_u == _words(unhyphenate(c.title))]
+        exact = [c for c in confirmed if any(said_u == _words(unhyphenate(t)) for t in title_forms(c.title))]
+        if not exact and said_u:
+            # The extraction keeps at most 12 title words, so a long title ("...real part of s greater than" stops before "7 over 8") never
+            # equals its listed title word for word. A listed title the quote carries WHOLE, and that holds every title word given, decides;
+            # the longest such title when several are carried ("Riemann Hypothesis" sits inside the quasi-RH title); a tie decides nothing.
+            # Both conditions matter: "Riemann's 1859 paper on the Riemann Hypothesis" carries Clay's title, but its title words are another work's.
+            quote = _squash(mention.get("quote") or "")
+            carried = sorted({(len(_squash(f)), c.pid) for c in confirmed for f in title_forms(c.title)
+                              if len(_squash(f)) >= MIN_QUOTED_TITLE_LETTERS and _squash(f) in quote and said_u <= _words(unhyphenate(f))}, reverse=True)
+            if carried and (len(carried) == 1 or carried[0][0] > carried[1][0]):
+                exact = [c for c in confirmed if c.pid == carried[0][1]]
         pid = exact[0].pid if len(exact) == 1 else (_full_title_ranking(mention, [(c, 0) for c in exact]) if len(exact) > 1 else None)
         if pid:
             if names:
@@ -515,9 +536,10 @@ def quoted_title_matches(script: str, confirmed: Sequence[Any]) -> List[Dict[str
     for c in confirmed:
         if getattr(c, "source_class", None) == "commentary":
             continue
-        t = _squash(getattr(c, "title", "") or "")
-        if len(t) >= MIN_QUOTED_TITLE_LETTERS:
-            titles.setdefault(t, c)
+        for form in title_forms(getattr(c, "title", "") or ""):       # as stored and as spoken (a LaTeX title is quoted in its spoken form)
+            t = _squash(form)
+            if len(t) >= MIN_QUOTED_TITLE_LETTERS:
+                titles.setdefault(t, c)
     out = []
     for m in _QUOTED_SPAN.finditer(script or ""):
         quoted = next(g for g in m.groups() if g)

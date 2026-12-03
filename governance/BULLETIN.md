@@ -25,6 +25,30 @@ Entry format:
 
 ---
 
+## 060 — 2026-12-02 — A public statement that is the institution's own page gets its own status line
+
+- From: Gary, through Claude Code (Core lane)
+- Record: copernicus-web PR (`fix/own-page-status`): `cloud-run-backend/status_sentences.py`, `cloud-run-backend/tests/unit/test_status_own_page.py`
+- Affects: everyone writing or checking an episode that cites an institution's own page; amends entry 057
+- Summary: Entry 057 gives every public statement the line "This is a public statement by
+  its author or authors, not a paper, and it has not been peer reviewed." That is true of
+  Clay's "Rules for the Millennium Prize Problems" and of its Riemann Hypothesis listing,
+  but it tells a listener nothing about where those pages come from, and saying of an
+  institution's own rules that they have not been peer reviewed invites the thought that
+  they ought to have been. For a page an institution publishes stating **its own rules or
+  its own listing**, the line is now "This is [institution]'s own page." — for Clay, "This
+  is the Clay Mathematics Institute's own page." The date sentence that follows a public
+  statement is unchanged, so the page's date provenance is still said. The test is
+  deliberately narrow, because the wording vouches for the page: one author, that author an
+  organisation rather than a person, and the fetched address on that organisation's own
+  domain. A person's statement (Alpöge's remark.pdf), a declaration several people signed
+  (the Fields Medalists' declaration) and an organisation's statement hosted elsewhere all
+  keep entry 057's line. Everything else in 057 stands: both classes are still pinned by
+  the SHA-256 of the fetched bytes, a list holding either is still Tier 2, and a record
+  still never upgrades the status of the claim it checked.
+- Waiting on: Gary, for the merge line on the PR; then the zeta episode (list 107d278c)
+  uses the new line for Clay's two pages.
+
 ## 059 — 2026-12-01 — Issue #259 closed: workflow scope, scheduled runs read-only, wording fixes
 
 - From: Claude Chat, at Gary's direction

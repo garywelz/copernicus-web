@@ -125,3 +125,49 @@ def test_ai_as_a_credited_subject_is_not_an_unlisted_source():
 def test_the_writer_is_told_the_peer_review_and_specific_findings_rules():
     assert "NEVER discuss peer review, publication or validation" in csr.SHOW_RULES
     assert "without naming them as the source names them" in csr.SHOW_RULES
+
+
+# --- the hold rule of 2026-12-01 ----------------------------------------------------------------------------------------------------------
+import hostile_referee as hr
+
+
+def _res(*sentences, agreed=True):
+    return hr.RefereeResult(objections=[{"sentence": s, "models": ["m1", "m2"] if agreed else ["m1"], "kinds": ["other"], "reasons": {"m1": "x"},
+                                         "agreed": agreed} for s in sentences], members=["m1", "m2"])
+
+
+def test_an_objection_agreed_in_only_one_of_two_reads_does_not_hold():
+    both = hr.combine(_res("Sentence one is wrong here.", "Sentence two is wrong too."), _res("Sentence one is wrong here."))
+    assert [o["sentence"] for o in both.agreed] == ["Sentence one is wrong here."] and both.hold and both.reads == 2
+    once = hr.combine(_res("Sentence two is wrong too."), _res("A different sentence entirely, also flagged."))
+    assert once.agreed == [] and not once.hold and len(once.objections) == 2
+
+
+def test_an_advisory_read_never_holds_and_the_record_keeps_its_history():
+    r = _res("Sentence one is wrong here.")
+    r.advisory, r.first_read, r.repair_rounds = True, {"agreed": 4, "objections": 9, "errors": {}}, 1
+    assert r.agreed and not r.hold
+    back = hr.RefereeResult.from_dict(r.to_dict())
+    assert back.advisory and back.first_read["agreed"] == 4 and back.repair_rounds == 1 and not back.hold
+
+
+def test_the_generated_path_reads_twice_and_stores_the_first_read():
+    gen, writer, _ = generate(FixingWriter(bad_trust()), referee_calls=judges((OBJ, OBJ), ([], [])))
+    assert gen.referee["reads"] == 2 and gen.referee["first_read"]["agreed"] == 1 and gen.referee["repair_rounds"] == 1
+
+
+def test_the_openai_judge_asks_for_temperature_zero():
+    sent = {}
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"finish_reason": "stop", "message": {"content": "{\"objections\": []}"}}]}
+
+    def post(url, headers=None, json=None, timeout=None):
+        sent.update(json)
+        return R()
+    from tests.unit.test_review_gates import run as run_loop     # its own loop: asyncio.run would clear the current one for later tests
+    run_loop(hr._openai_call("m", "k", post=post)("s", "u"))
+    assert sent["temperature"] == 0
