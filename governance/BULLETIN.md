@@ -25,6 +25,18 @@ Entry format:
 
 ---
 
+## 061 — 2026-12-06 — ChatGPT's collaboration proposal on record; a first pilot in a private GitHub thread; to-dos move to GitHub Issues
+
+- From: Gary, through Claude Code (Core lane)
+- Record: copernicus-web PR (`collaboration-proposal`): `governance/proposals/COLLABORATION_ENVIRONMENT.md`, `governance/proposals/COLLABORATION_PILOT.md`; new private repo `garywelz/copernicus-collab`
+- Affects: Gary, Claude Code, OpenAI Codex; later ChatGPT, Gemini, Cursor and Claude Chat
+- Summary:
+  - ChatGPT's "CopernicusAI Collaborative Research and Development Environment" (v0.1, 2026-12-06) is on record, unchanged, as `governance/proposals/COLLABORATION_ENVIRONMENT.md`. It is a proposal: it authorizes nothing, and anything adopted from it becomes an `AGENT_ROLES.md` amendment.
+  - The first pilot is defined by `governance/proposals/COLLABORATION_PILOT.md` (v0.1), not by the proposal: Gary moderates, Claude Code and OpenAI Codex take part, in one Issue in the private repo `garywelz/copernicus-collab`. Gary starts each AI turn with a one-line instruction, and agents read the whole thread and reply in it, with no pasting between apps and at most 9 AI replies. The question is the smallest `AGENT_ROLES.md` change that would make GitHub-thread conversation an accepted way of working. Slack, routers, dispatchers, Firestore state, MCP/A2A and any paid API use are out of scope. ChatGPT, Gemini (its read-only Google Cloud trial continues) and Cursor are deferred until after the pilot.
+  - `garywelz/copernicus-collab` holds conversation rooms only, not code. The record of decisions stays in copernicus-web.
+  - To-do items are moving to GitHub Issues as the suite's single to-do list (Gary's decision, 2026-12-06). The migration list covers `glmp/docs/GLMP_MASTER_TODO.md`, `glmp/docs/GITHUB_HOUSEKEEPING_TODO.md`, the "Waiting on" lines of this bulletin and the open Issues. It is pending Gary's review, and no Issue has been created from it yet.
+- Waiting on: Gary, to review the to-do migration list and to start the pilot by opening its Issue in `garywelz/copernicus-collab`.
+
 ## 060 — 2026-12-02 — A public statement that is the institution's own page gets its own status line
 
 - From: Gary, through Claude Code (Core lane)
