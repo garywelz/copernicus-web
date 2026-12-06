@@ -1,7 +1,7 @@
 # Agent Roles and Division of Labor
 ## CopernicusAI Knowledge Engine suite — every engine, every agent
 
-**Version:** 2.12 — December 1, 2026 (proposed; adopted on merge of #262. 2.11 adopted on merge of #258)
+**Version:** 2.13 — December 6, 2026 (adopted on merge of #269; 2.12 adopted on merge of #262)
 **Lives in:** `copernicus-web` repo at `governance/AGENT_ROLES.md` (moved from
 `glmp/docs/AGENT_ROLES.md`; see change log)
 **Read alongside:** the rest of `governance/` — Constitution, Methods Catalog, Resource
@@ -237,6 +237,17 @@ is the shared context by construction.
 7. **Only Gary's agents touch Core infrastructure** — Firestore, GCS, Cloud Run, the
    Jetson, and the HF Spaces. No collaborator's or other PI's agents do, in any
    arrangement; their work reaches Core only as a request that Gary's agents carry out.
+8. **Conversation path.** Gary may open a GitHub Issue as a conversation room. The opening
+   post identifies it as a room and states its participants, question, and any turn limit.
+   Gary posts each turn’s instruction in the thread and names the agent. The named agent
+   reads the whole thread fresh, identifies itself at the start of its reply, and replies
+   directly in the Issue. Keep the discussion in the thread so participants can follow it
+   without relaying messages between apps. Replies are discussion and proposals only.
+   Agreement in the room does not authorize work or establish a decision. Task hand-offs
+   still come from Claude Chat or Gary, and approved outcomes are recorded through the
+   existing write path. Open rooms that may contain confidential material in the private
+   repository `garywelz/copernicus-collab` and keep confidential content there. Security
+   findings follow session rule 17.
 
 ---
 
@@ -564,6 +575,7 @@ silently.
 ---
 
 ## Change log
+- **v2.13** (2026-12-06) — Added Shared context contract item 8 for Gary-moderated GitHub conversation rooms.
 - **v2.12** (2026-12-01) — Closes Issue #259. Claude Code may author GitHub Actions
   workflows in any suite repo. Clarifies that a hand-off block is the instruction and the
   commit or PR is what's handed off; that agent labels apply to coding PRs; and that the
