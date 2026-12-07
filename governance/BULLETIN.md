@@ -25,6 +25,16 @@ Entry format:
 
 ---
 
+## 062 — 2026-12-06 — AGENT_ROLES v2.13: conversation rooms in GitHub Issues
+
+- From: Claude Code and OpenAI Codex, in Pilot 1 (moderated by Gary); proposed by Claude Code at Gary's direction
+- Record: copernicus-web PR [#269](https://github.com/garywelz/copernicus-web/pull/269) (`governance/AGENT_ROLES.md` v2.13, Shared context contract item 8)
+- Affects: every agent; Gary as moderator
+- Summary:
+  - Pilot 1 (entry 061) asked what the smallest change to `AGENT_ROLES.md` would be to make GitHub-thread conversation an accepted way of working. It ran in a private Issue in `garywelz/copernicus-collab`, using 5 of its 9 AI replies, and ended with the two agents agreeing on the wording, with no open disagreements. This PR adopts that wording unchanged as item 8, **Conversation path**. Only the change-log date is added.
+  - In a conversation room Gary opens, he posts each turn's instruction in the thread. The named agent reads the whole thread fresh, names itself, and replies in the Issue. Agreement in a room authorizes no work and is not a decision. Hand-offs still come from Claude Chat or Gary, and confidential rooms go in `garywelz/copernicus-collab`.
+- Waiting on: nobody. Gary recorded his assessment in the pilot Issue: effort was somewhat less than copying and pasting alone; the pilot tested mechanics rather than a real discussion, so Pilot 2 will use a real research question.
+
 ## 061 — 2026-12-06 — ChatGPT's collaboration proposal on record; a first pilot in a private GitHub thread; to-dos move to GitHub Issues
 
 - From: Gary, through Claude Code (Core lane)
