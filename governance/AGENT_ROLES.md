@@ -567,10 +567,15 @@ silently.
 3. **Delete the dead `GEMINI_API_KEY` secret** — a provider key check on 2026-10-06 found it
    rejected as invalid, while `GOOGLE_AI_API_KEY` works. Do it in the cleanup batches, after
    confirming no Cloud Run revision still mounts it. No action before then.
-4. **Replace the retired default model in `cloud-run-backend/services/llm_providers/claude_rag.py:28`**
-   — `claude-3-5-haiku-20241022` returns not-found on the Anthropic API (2026-10-06). Change it to
-   a pinned, dated model ID through the gated deploy procedure in `cloud-run-backend/DEPLOY.md`.
-   No action now.
+4. **Closed (2026-12-08): the retired default model in claude_rag.py:28.** The Claude RAG
+   module (cloud-run-backend/services/llm_providers/claude_rag.py, with its rag_factory.py;
+   deleted, recoverable from git history) was dormant: nothing in the service called it,
+   and `anthropic` was not in `cloud-run-backend/requirements.txt`. By Gary's decision (2026-12-08)
+   it has been retired rather than repaired. **Marked limit:** the live RAG
+   (`cloud-run-backend/services/rag_service.py`) uses OpenAI, with Vertex AI disabled in production. If no
+   model can be set up when an instance starts, it runs in retrieval-only mode and returns
+   sources with no generated answer; if an OpenAI call fails on a request, `/api/rag/answer`
+   returns HTTP 500. There is no second provider.
 
 ---
 
