@@ -58,10 +58,11 @@ The factory automatically selects providers based on API key availability:
 2. Voyage (if `VOYAGE_API_KEY` or `ANTHROPIC_API_KEY` is set) - **33% cheaper**
 3. Vertex AI (fallback, if not disabled)
 
-**RAG** (`services/rag_service.py`):
+**RAG** (`services/rag_service.py`), automatic selection order (`RAG_PROVIDER` unset or `auto`;
+an explicit `RAG_PROVIDER=openai` never selects Vertex AI, even when it is enabled):
 1. OpenAI (if `OPENAI_API_KEY` is set)
 2. Vertex AI (fallback, if not disabled)
-3. Neither available at startup: retrieval-only mode (sources and excerpts, no generated answer)
+3. Neither available when the RAG service is first initialized: retrieval-only mode (sources and excerpts, no generated answer)
 
 ### 5. Explicit Provider Selection
 

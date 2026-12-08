@@ -573,7 +573,7 @@ silently.
    and `anthropic` was not in `cloud-run-backend/requirements.txt`. By Gary's decision (2026-12-08)
    it has been retired rather than repaired. **Marked limit:** the live RAG
    (`cloud-run-backend/services/rag_service.py`) uses OpenAI, with Vertex AI disabled in production. If no
-   model can be set up when an instance starts, it runs in retrieval-only mode and returns
+   model can be set up when the RAG service is first initialized, it runs in retrieval-only mode and returns
    sources with no generated answer; if an OpenAI call fails on a request, `/api/rag/answer`
    returns HTTP 500. There is no second provider.
 
