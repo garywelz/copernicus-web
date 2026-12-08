@@ -38,16 +38,16 @@ from services.embedding_service import get_embedding_service
 from services.rag_service import get_rag_service
 ```
 
-**However**, to use the new multi-provider system, update imports:
+To use the embedding factory directly:
 
 ```python
-# Old way (still works, but uses factory internally)
-from services.embedding_service import get_embedding_service
-from services.rag_service import get_rag_service
-
-# New way (explicit multi-provider)
-from services.llm_providers import get_embedding_service, get_rag_service
+from services.llm_providers import get_embedding_service
 ```
+
+RAG has one entry point, `services/rag_service.py:get_rag_service`, the one
+`/api/rag/answer` uses. (The separate Claude RAG provider and its factory,
+`claude_rag.py` and `rag_factory.py`, were never called and were retired on
+2026-12-08.)
 
 ### 4. Provider Selection Priority
 
@@ -58,10 +58,11 @@ The factory automatically selects providers based on API key availability:
 2. Voyage (if `VOYAGE_API_KEY` or `ANTHROPIC_API_KEY` is set) - **33% cheaper**
 3. Vertex AI (fallback, if not disabled)
 
-**RAG:**
-1. Anthropic Claude (if `ANTHROPIC_API_KEY` is set) - **50% cheaper**
-2. OpenAI (if `OPENAI_API_KEY` is set) - **85% cheaper**
-3. Vertex AI (fallback, if not disabled)
+**RAG** (`services/rag_service.py`), automatic selection order (`RAG_PROVIDER` unset or `auto`;
+an explicit `RAG_PROVIDER=openai` never selects Vertex AI, even when it is enabled):
+1. OpenAI (if `OPENAI_API_KEY` is set)
+2. Vertex AI (fallback, if not disabled)
+3. Neither available when the RAG service is first initialized: retrieval-only mode (sources and excerpts, no generated answer)
 
 ### 5. Explicit Provider Selection
 
@@ -71,8 +72,8 @@ You can force a specific provider:
 # Force OpenAI for embeddings
 export EMBEDDING_PROVIDER=openai
 
-# Force Claude for RAG
-export RAG_PROVIDER=anthropic
+# Force OpenAI for RAG
+export RAG_PROVIDER=openai
 
 # Force Vertex AI (not recommended due to cost)
 export EMBEDDING_PROVIDER=vertex_ai
