@@ -567,8 +567,8 @@ silently.
    `copernicus-podcast-api` is archived (to-do migration, `governance/BULLETIN.md` entry 063).
 3. **Delete the dead `GEMINI_API_KEY` secret** — a provider key check on 2026-10-06 found it
    rejected as invalid, while `GOOGLE_AI_API_KEY` works. Do it in the cleanup batches, after
-   confirming no Cloud Run revision still mounts it. No action before then. **Tracked in a private
-   `garywelz/copernicus-collab` Issue (secret retirement).**
+   confirming no Cloud Run revision still mounts it. No action before then. **Moved to the suite's
+   Issue list (2026-12-08).**
 4. **Closed (2026-12-08): the retired default model in claude_rag.py:28.** The Claude RAG
    module (cloud-run-backend/services/llm_providers/claude_rag.py, with its rag_factory.py;
    deleted, recoverable from git history) was dormant: nothing in the service called it,

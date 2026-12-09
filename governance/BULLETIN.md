@@ -40,7 +40,7 @@ Entry format:
   - The two Issues already open got labels: copernicus-web #267 (`core`) and atap #8 (`atap`). Items owned by sciencevideodb, metadata-database and progframe are filed in copernicus-web with `core`.
   - Rows found done, superseded or closed by Gary's decision were closed without an Issue. Examples: the withdrawn `ever-phys-250043` (entry 008), the bumper files (intended), and `AGENT_ROLES.md` open item 4 (#271).
   - **Frozen:** the curated part of `glmp/docs/GLMP_MASTER_TODO.md` and all of `glmp/docs/GITHUB_HOUSEKEEPING_TODO.md` get a "moved to Issues" note in glmp PR #31, pending its merge. After that they are no longer edited. The AUTO-STATUS section and the Jetson cron that rebuilds it are unchanged.
-  - `AGENT_ROLES.md` "Open items": item 1 points to copernicus-web #287, item 3 points to a private Issue, item 2 is closed as superseded, and item 4 was already closed by #271. There is no version bump (precedent `220295cab`).
+  - `AGENT_ROLES.md` "Open items": item 1 points to copernicus-web #287, item 3 is marked as moved to the suite's Issue list, item 2 is closed as superseded, and item 4 was already closed by #271. There is no version bump (precedent `220295cab`).
 - Waiting on: Gary, to name this PR and glmp #31 for merge. This closes entry 061's "Waiting on" (Gary to review the to-do migration list); its pilot part was closed by entry 062.
 
 ## 062 — 2026-12-06 — AGENT_ROLES v2.13: conversation rooms in GitHub Issues
