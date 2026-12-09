@@ -25,6 +25,24 @@ Entry format:
 
 ---
 
+## 063 — 2026-12-08 — To-dos moved to GitHub Issues; the old to-do files frozen
+
+- From: Claude Code (Core lane), at Gary's direction; the filing plan was reviewed by Gary with Claude Chat on 2026-12-08
+- Record: copernicus-web Issues [#272](https://github.com/garywelz/copernicus-web/issues/272)–[#302](https://github.com/garywelz/copernicus-web/issues/302); glmp Issues [#25](https://github.com/garywelz/glmp/issues/25)–[#30](https://github.com/garywelz/glmp/issues/30); atap Issues [#15](https://github.com/garywelz/atap/issues/15)–[#17](https://github.com/garywelz/atap/issues/17); tdap Issues [#4](https://github.com/garywelz/tdap/issues/4)–[#5](https://github.com/garywelz/tdap/issues/5); the freeze notes in glmp PR [#31](https://github.com/garywelz/glmp/pull/31); this PR (the `AGENT_ROLES.md` "Open items" edit)
+- Affects: every agent and lane; Gary
+- Summary:
+  - GitHub Issues are now the suite's single to-do list, as decided in entry 061. **45 Issues were filed:**
+    - copernicus-web: 31 Issues, #272–#302, label `core`
+    - glmp: 6 Issues, #25–#30, label `glmp`
+    - atap: 3 Issues, #15–#17, label `atap`
+    - tdap: 2 Issues, #4–#5, label `tdap`
+    - 3 private Issues in `garywelz/copernicus-collab`
+  - The two Issues already open got labels: copernicus-web #267 (`core`) and atap #8 (`atap`). Items owned by sciencevideodb, metadata-database and progframe are filed in copernicus-web with `core`.
+  - Rows found done, superseded or closed by Gary's decision were closed without an Issue. Examples: the withdrawn `ever-phys-250043` (entry 008), the bumper files (intended), and `AGENT_ROLES.md` open item 4 (#271).
+  - **Frozen:** the curated part of `glmp/docs/GLMP_MASTER_TODO.md` and all of `glmp/docs/GITHUB_HOUSEKEEPING_TODO.md` get a "moved to Issues" note in glmp PR #31, pending its merge. After that they are no longer edited. The AUTO-STATUS section and the Jetson cron that rebuilds it are unchanged.
+  - `AGENT_ROLES.md` "Open items": item 1 points to copernicus-web #287, item 3 points to a private Issue, item 2 is closed as superseded, and item 4 was already closed by #271. There is no version bump (precedent `220295cab`).
+- Waiting on: Gary, to name this PR and glmp #31 for merge. This closes entry 061's "Waiting on" (Gary to review the to-do migration list); its pilot part was closed by entry 062.
+
 ## 062 — 2026-12-06 — AGENT_ROLES v2.13: conversation rooms in GitHub Issues
 
 - From: Claude Code and OpenAI Codex, in Pilot 1 (moderated by Gary); proposed by Claude Code at Gary's direction

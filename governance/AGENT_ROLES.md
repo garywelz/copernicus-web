@@ -560,13 +560,15 @@ silently.
    `index.html` links, the generated knowledge-engine-status.json (gitignored;
    published to GCS), and the GCS copy under
    `regal-scholar-453620-r7-podcast-storage/`), and keep the old name reachable briefly so
-   no inbound links break. Good careful Claude Code / Cursor task.
-2. **Copernicus legacy audit** — inventory `Copernicus_AI`, `copernicus-podcast-api`,
-   `copernicus_backup`; report live vs. dead vs. worth-keeping before any move/archive.
-   Candidate Claude Code read-only test.
+   no inbound links break. Good careful Claude Code / Cursor task. **Tracked in copernicus-web
+   [#287](https://github.com/garywelz/copernicus-web/issues/287).**
+2. **Closed (2026-12-08), superseded: Copernicus legacy audit.** The moves happened without it:
+   `Copernicus_AI` and `copernicus_backup` no longer resolve on GitHub, and
+   `copernicus-podcast-api` is archived (to-do migration, `governance/BULLETIN.md` entry 063).
 3. **Delete the dead `GEMINI_API_KEY` secret** — a provider key check on 2026-10-06 found it
    rejected as invalid, while `GOOGLE_AI_API_KEY` works. Do it in the cleanup batches, after
-   confirming no Cloud Run revision still mounts it. No action before then.
+   confirming no Cloud Run revision still mounts it. No action before then. **Tracked in a private
+   `garywelz/copernicus-collab` Issue (secret retirement).**
 4. **Closed (2026-12-08): the retired default model in claude_rag.py:28.** The Claude RAG
    module (cloud-run-backend/services/llm_providers/claude_rag.py, with its rag_factory.py;
    deleted, recoverable from git history) was dormant: nothing in the service called it,
