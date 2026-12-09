@@ -380,7 +380,6 @@ def load_all_api_keys_from_secret_manager():
             "GOOGLE_API_KEY": "GOOGLE_AI_API_KEY",
             "GOOGLE_AI_API_KEY": "GOOGLE_AI_API_KEY",
             "OPENAI_API_KEY": "openai-api-key",  # OpenAI for embeddings/RAG (87% cheaper than Vertex AI)
-            "ANTHROPIC_API_KEY": "anthropic-api-key",  # Anthropic Claude for RAG (50% cheaper than Vertex AI)
             "VOYAGE_API_KEY": "voyage-api-key",  # Voyage for embeddings (optional, 33% cheaper than Vertex AI)
             # Admin API
             "ADMIN_API_KEY": "admin-api-key",
