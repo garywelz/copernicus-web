@@ -562,9 +562,10 @@ silently.
    `regal-scholar-453620-r7-podcast-storage/`), and keep the old name reachable briefly so
    no inbound links break. Good careful Claude Code / Cursor task. **Tracked in copernicus-web
    [#287](https://github.com/garywelz/copernicus-web/issues/287).**
-2. **Closed (2026-12-08), superseded: Copernicus legacy audit.** The moves happened without it:
+2. **Closed (2026-12-08), superseded: Copernicus legacy audit.** As of 2026-12-08,
    `Copernicus_AI` and `copernicus_backup` no longer resolve on GitHub, and
-   `copernicus-podcast-api` is archived (to-do migration, `governance/BULLETIN.md` entry 063).
+   `copernicus-podcast-api` is archived. Gary closed the item as superseded (to-do migration,
+   `governance/BULLETIN.md` entry 063).
 3. **Delete the dead `GEMINI_API_KEY` secret** — a provider key check on 2026-10-06 found it
    rejected as invalid, while `GOOGLE_AI_API_KEY` works. Do it in the cleanup batches, after
    confirming no Cloud Run revision still mounts it. No action before then. **Moved to the suite's
