@@ -25,6 +25,27 @@ Entry format:
 
 ---
 
+## 064 — 2026-12-10 — #305 complete: the NSF grounding and citation metrics re-measured on curated and October podcast scripts
+
+- From: Claude Code (Core lane), at Gary's direction; each step reviewed by OpenAI Codex
+- Record: the #305 closing comment, [issuecomment-7600638596](https://github.com/garywelz/copernicus-web/issues/305#issuecomment-7600638596); the results in full, side by side, in [issuecomment-7598950853](https://github.com/garywelz/copernicus-web/issues/305#issuecomment-7598950853); the harness is the private repo `garywelz/copernicus-eval`, at commit `2bd97f6` for the runs, with the reports committed in `a82b017`
+- Affects: Gary; every agent that cites the suite's grounding or citation figures
+- Summary:
+  - [#305](https://github.com/garywelz/copernicus-web/issues/305) is closed as completed. The copernicus-eval harness re-measured the NSF grounding and citation metrics on podcast scripts. Three judges each read every source twice, and a claim counts as Supported only when at least two of them stably support it.
+  - **Curated cohort** (15 public episodes, generated 2026-11-02 to 2026-12-03):
+    - **Supported 88.9%** (303/341), **traceable 90.9%** (310/341);
+    - required status sentences stated correctly: **20/20** in episodes generated after the rule, **0/22** before.
+  - **October baseline** (20 episodes): **Supported 49.0%** (101/206), **traceable 61.2%** (126/206).
+  - Produced by copernicus-eval `2bd97f6`; reports in `a82b017`. **Total final-run spend: $6.59**, under a $15 cap per cohort; neither run was stopped.
+  - Main limits:
+    - **Not a controlled comparison:** the two cohorts differ in topics and periods.
+    - **Different source text for the judges:** October had abstracts and registry provenance; curated had approved passages and release texts.
+    - **Small samples and single runs:** no confidence intervals. Curated Supported varied by about half a point between two runs (89.4% and 88.9%).
+    - **Status sentences** are checked against the rule version in force when each episode was generated.
+    - **Formal verification is never recorded**, so every claim about it counts as cannot be checked.
+    - **Counts only:** no claim or private text is published, and episodes no longer public appear only as counts.
+- Waiting on: nobody.
+
 ## 063 — 2026-12-08 — To-dos moved to GitHub Issues; the old to-do files frozen
 
 - From: Claude Code (Core lane), at Gary's direction; the filing plan was reviewed by Gary with Claude Chat on 2026-12-08
