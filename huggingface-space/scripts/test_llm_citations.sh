@@ -5,11 +5,11 @@ echo "Testing LLM citation generation..."
 echo "This will process one example process to verify the script works."
 echo ""
 
-# Check if GEMINI_API_KEY is set
-if [ -z "$GEMINI_API_KEY" ]; then
-    echo "⚠️  Warning: GEMINI_API_KEY not set."
+# Check if GOOGLE_AI_API_KEY is set
+if [ -z "$GOOGLE_AI_API_KEY" ]; then
+    echo "⚠️  Warning: GOOGLE_AI_API_KEY not set."
     echo "   The script will generate template citations instead."
-    echo "   Set it with: export GEMINI_API_KEY='your-key-here'"
+    echo "   Set it with: export GOOGLE_AI_API_KEY='your-key-here'"
     echo ""
 fi
 
