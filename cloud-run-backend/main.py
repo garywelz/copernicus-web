@@ -374,13 +374,11 @@ def load_all_api_keys_from_secret_manager():
             "ZENODO_API_KEY": "zenodo-api-key",
             "NEWS_API_KEY": "news-api-key",
             "YOUTUBE_API_KEY": "youtube-api-key",
-            "OPENROUTER_API_KEY": "openrouter-api-key",  # For processing user links
             "CORE_API_KEY": "core-api-key",  # CORE aggregator API
             # LLM APIs
             "GOOGLE_API_KEY": "GOOGLE_AI_API_KEY",
             "GOOGLE_AI_API_KEY": "GOOGLE_AI_API_KEY",
             "OPENAI_API_KEY": "openai-api-key",  # OpenAI for embeddings/RAG (87% cheaper than Vertex AI)
-            "VOYAGE_API_KEY": "voyage-api-key",  # Voyage for embeddings (optional, 33% cheaper than Vertex AI)
             # Admin API
             "ADMIN_API_KEY": "admin-api-key",
         }
