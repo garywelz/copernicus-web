@@ -25,13 +25,13 @@ Get your Gemini API key from: https://makersuite.google.com/app/apikey
 Then set it as an environment variable:
 
 ```bash
-export GEMINI_API_KEY="your-api-key-here"
+export GOOGLE_AI_API_KEY="your-api-key-here"
 ```
 
 Or add to your `.bashrc`/`.zshrc`:
 
 ```bash
-echo 'export GEMINI_API_KEY="your-api-key-here"' >> ~/.bashrc
+echo 'export GOOGLE_AI_API_KEY="your-api-key-here"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
