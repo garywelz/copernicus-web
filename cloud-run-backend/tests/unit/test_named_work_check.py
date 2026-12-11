@@ -167,19 +167,34 @@ def test_violation_error_message_is_clear():
 
 
 # ---------------------------------------------------------------- stage 6: LaTeX and other answers that are not strict JSON
-def test_latex_backslashes_in_a_quote_do_not_break_parsing():
+def test_a_lone_latex_backslash_is_malformed_json_and_is_not_repaired():
+    """#274 (Codex review 6301014915): strict parsing. Invalid JSON escapes are not re-escaped; the check is unavailable and the run holds."""
     bs = chr(92)  # a real backslash, as in LaTeX: not a valid JSON escape before the letter a
 
     async def latex(system, user):
         return '{"mentions": [{"quote": "the $' + bs + 'alpha$ decay of Zorblatt (2019)", "authors": ["Zorblatt"], "year": 2019, "title_words": []}]}'
+    with pytest.raises(nw.NamingCheckUnavailable, match="named-work extraction: the reply is not valid JSON"):
+        run(nw.check_naming("ADAM: hi", "", CONFIRMED, latex))
+
+
+def test_a_correctly_escaped_latex_backslash_reads_back():
+    bs = chr(92)
+
+    async def latex(system, user):
+        return '{"mentions": [{"quote": "the $' + bs + bs + 'alpha$ decay of Zorblatt (2019)", "authors": ["Zorblatt"], "year": 2019, "title_words": []}]}'
     r = run(nw.check_naming("ADAM: hi", "", CONFIRMED, latex))
     assert r.violations and r.violations[0]["authors"] == ["Zorblatt"] and (bs + "alpha") in r.violations[0]["quote"]
 
 
-def test_prose_before_the_json_is_tolerated():
-    async def chatty(system, user):
-        return 'Here is the list: {"mentions": []}'
-    assert run(nw.check_naming("ADAM: hi", "", CONFIRMED, chatty)).passed
+@pytest.mark.parametrize("bad", ['Here is the list: {"mentions": []}',        # prose: no longer cut out
+                                 '{"mentions": [{"quote": "Zorblatt (2019)"',   # truncated
+                                 '{"names": []}',                               # the required field missing
+                                 '{"mentions": "none"}'])                       # the field wrongly typed
+def test_malformed_truncated_or_incomplete_extraction_is_unavailable(bad):
+    async def reply(system, user):
+        return bad
+    with pytest.raises(nw.NamingCheckUnavailable, match="^named-work extraction returned an unparseable answer: named-work extraction: "):
+        run(nw.check_naming("ADAM: hi", "", CONFIRMED, reply))
 
 
 def test_unparseable_answer_keeps_the_start_of_it_for_the_administrator():

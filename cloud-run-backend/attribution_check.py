@@ -98,6 +98,15 @@ INSTRUCTIONS_SOURCE_TEXT = (INSTRUCTIONS.replace("its abstract", "its source tex
                             "producer transcribed from the paper; \"[...]\" marks text left out. Judge against all of it.")
 
 
+def parse_attributions(raw: str) -> list:
+    """The "attributions" list of a reply, strictly (json_reply, #274): malformed, cut-off or incomplete output raises
+    AttributionCheckUnavailable, never repaired."""
+    try:
+        return parse_json_reply(raw, caller="attribution check", required={"attributions": list})["attributions"]
+    except ValueError as e:
+        raise AttributionCheckUnavailable(f"attribution check returned an unparseable answer: {e}", raw)
+
+
 async def check_attributions(script: str, named_papers: Sequence[Any], llm_call: LlmCall, source_text: bool = False) -> AttributionResult:
     """`named_papers`: the confirmed papers the script names (each with pid, title, authors, year, abstract). Raises
     AttributionCheckUnavailable if the model step fails.
@@ -119,13 +128,7 @@ async def check_attributions(script: str, named_papers: Sequence[Any], llm_call:
         raw = await llm_call(system, user)
     except Exception as e:
         raise AttributionCheckUnavailable(f"attribution check failed: {type(e).__name__}: {e}")
-    try:
-        data = parse_json_reply(raw)
-    except Exception:
-        data = None
-    items = data.get("attributions") if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        raise AttributionCheckUnavailable("attribution check returned an unparseable answer", raw)
+    items = parse_attributions(raw)
     by_pid = {p.pid: p for p in papers}
     flat_script = _flat(script)
     for it in items:

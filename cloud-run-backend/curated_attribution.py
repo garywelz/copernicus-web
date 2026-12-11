@@ -572,6 +572,15 @@ def _best_excerpt(sentence: str, texts: Sequence[str]) -> str:
     return " ".join(best.split()[:EXCERPT_WORDS])
 
 
+def parse_verdicts(raw: str) -> list:
+    """The "verdicts" list of a reply, strictly (json_reply, #274): malformed, cut-off or incomplete output raises
+    AttributionCheckUnavailable, never repaired."""
+    try:
+        return parse_json_reply(raw, caller="curated attribution check", required={"verdicts": list})["verdicts"]
+    except ValueError as e:
+        raise AttributionCheckUnavailable(f"attribution check returned an unparseable answer: {e}", raw)
+
+
 async def _judge_commentary(routed: List[Routed], router: Router, llm: LlmCall) -> None:
     if not routed:
         return
@@ -586,13 +595,7 @@ async def _judge_commentary(routed: List[Routed], router: Router, llm: LlmCall) 
         raw = await llm(SYSTEM, f"{INSTRUCTIONS}\n\nSOURCES:\n{block}\n\nSENTENCES:\n{lines}")
     except Exception as e:
         raise AttributionCheckUnavailable(f"attribution check failed: {type(e).__name__}: {e}")
-    try:
-        data = parse_json_reply(raw)
-    except Exception:
-        data = None
-    items = data.get("verdicts") if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        raise AttributionCheckUnavailable("attribution check returned an unparseable answer", raw)
+    items = parse_verdicts(raw)
     answered: Dict[int, Dict[str, Any]] = {}
     for it in items:
         if isinstance(it, dict):

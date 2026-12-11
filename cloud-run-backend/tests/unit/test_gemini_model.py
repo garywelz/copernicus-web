@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import ast
 import re
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -278,3 +279,135 @@ def test_every_gemini_call_site_and_model_name_is_in_gemini_model_or_the_documen
 def test_the_allowlist_entries_are_all_still_needed():
     used = {(f, a) for rel, n, code in _code_lines() for f, a, _ in ALLOWLIST if rel == f and a in code and CALL_SITE.search(code)}
     assert used == {(f, a) for f, a, _ in ALLOWLIST}
+
+
+# ---------------------------------------------------------------- aliased calls (Codex review 6301014915)
+# The line scan above matches recognisable spellings. This AST scan also follows names: a Gemini SDK module or class imported under any name,
+# an alias of that name, a bound generate method kept in a variable, or getattr with the method's name. Outside gemini_model.py an SDK name may
+# only be imported (an availability probe) and tested for truth; using it in any other way is a call site.
+SDK_MODULES = ("google.genai", "google.generativeai", "vertexai")
+GENERATE_METHODS = {"generate_content", "generate_content_async", "generate_content_stream", "generateContent", "GenerativeModel",
+                    "start_chat"}   # send_message is too common a name (email); an SDK chat object is caught by name instead
+AST_ALLOWLIST = [
+    ("gemini_model.py", "*", "the one module that calls Gemini (generate_rest, rest_payload, generate_vertex, vertex_client)"),
+    ("services/embedding_service.py", "TextEmbeddingModel", "Vertex text embeddings, not a Gemini generation call"),
+]
+
+
+def _sdk_module(name: str) -> bool:
+    return any(name == m or name.startswith(m + ".") for m in SDK_MODULES)
+
+
+def _dotted(node) -> str:
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
+def gemini_ast_hits(source: str, rel: str = "<test>"):
+    """(line, what) for every Gemini call site in `source` that the allowlist does not cover."""
+    allowed = {a for f, a, _ in AST_ALLOWLIST if f == rel}
+    if "*" in allowed:
+        return []
+    tree = ast.parse(source)
+    sdk_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if _sdk_module(a.name):
+                    sdk_names.add(a.asname or a.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for a in node.names:
+                if _sdk_module(node.module) or _sdk_module(f"{node.module}.{a.name}"):
+                    sdk_names.add(a.asname or a.name)
+    changed = True
+    while changed:                                                  # follow plain aliases: g2 = g, and g3 = g2.models
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and (_dotted(node.value).split(".")[0] in sdk_names):
+                for t in node.targets:
+                    if isinstance(t, ast.Name) and t.id not in sdk_names:
+                        sdk_names.add(t.id)
+                        changed = True
+    sdk_names -= allowed
+    hits = []
+    for node in ast.walk(tree):
+        what = None
+        if isinstance(node, ast.Attribute):
+            if node.attr in GENERATE_METHODS:
+                what = f"uses .{node.attr}"
+            elif isinstance(node.value, ast.Name) and node.value.id in sdk_names:
+                what = f"uses the SDK name {node.value.id}.{node.attr}"
+            elif _sdk_module(_dotted(node)) and "." in _dotted(node):
+                what = f"uses {_dotted(node)}"
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in sdk_names:
+                what = f"calls the SDK name {node.func.id}"
+            elif (isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) > 1
+                  and isinstance(node.args[1], ast.Constant) and node.args[1].value in GENERATE_METHODS):
+                what = f"getattr(..., {node.args[1].value!r})"
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in sdk_names:
+            what = f"aliases the SDK name {node.value.id}"
+        elif isinstance(node, ast.ImportFrom) and node.module == "gemini_model":
+            private = [a.name for a in node.names if a.name == "REST_URL" or a.name.startswith("_")]
+            if private:
+                what = f"imports gemini_model internals {private}"
+        if what:
+            hits.append((node.lineno, what))
+    return sorted(set(hits))
+
+
+@pytest.mark.parametrize("snippet", [
+    "from google import genai as g\nc = g.Client()\nc.models.generate_content(model='m', contents='x')\n",
+    "import google.generativeai as palm\nm = palm.GenerativeModel('m')\n",
+    "from google.genai import Client as C\nclient = C(api_key='k')\n",                      # a class under another name, then called
+    "from google import genai\nsdk = genai\nsdk.Client()\n",                                    # an alias of an alias
+    "def f(client):\n    gen = client.models.generate_content\n    return gen(model='m', contents='x')\n",   # a bound method kept in a variable
+    "def f(model):\n    send = getattr(model, 'generate_content')\n    return send('x')\n",               # getattr with the method's name
+    "import vertexai.generative_models as vgm\nvgm.GenerativeModel('m')\n",
+    "from gemini_model import REST_URL as U\nimport requests\nrequests.post(U.format(model='m'))\n",   # the URL taken out of gemini_model
+])
+def test_the_scan_flags_an_aliased_gemini_call(snippet):
+    assert gemini_ast_hits(snippet), snippet
+
+
+@pytest.mark.parametrize("snippet", [
+    "try:\n    from google import genai as _g  # noqa: F401\n    AVAILABLE = True\nexcept ImportError:\n    AVAILABLE = False\n",
+    "try:\n    from google import genai as g\nexcept ImportError:\n    g = None\nif g and True:\n    pass\n",   # a truth test only
+    "from gemini_model import generate_rest as call\ncall('p', 'k', caller='c', max_output_tokens=10)\n",  # the shared call, renamed
+])
+def test_the_scan_allows_availability_probes_and_the_shared_call(snippet):
+    assert gemini_ast_hits(snippet) == []
+
+
+def test_no_module_calls_gemini_through_an_alias():
+    found = []
+    for p in sorted(BACKEND.rglob("*.py")):
+        rel = p.relative_to(BACKEND).as_posix()
+        if rel.startswith(("tests/", "archive/")) or "/archive/" in rel or "site-packages" in rel:
+            continue
+        try:
+            source = p.read_text(encoding="utf-8", errors="replace")
+            ast.parse(source)
+        except SyntaxError:
+            continue
+        found += [f"{rel}:{n}: {what}" for n, what in gemini_ast_hits(source, rel)]
+    assert found == []
+
+
+def test_every_ast_allowlist_entry_is_still_needed():
+    for f, name, _ in AST_ALLOWLIST:
+        if name == "*":
+            continue
+        source = (BACKEND / f).read_text(encoding="utf-8")
+        trimmed = [entry for entry in AST_ALLOWLIST if not (entry[0] == f and entry[1] == name)]
+        original = list(AST_ALLOWLIST)
+        AST_ALLOWLIST[:] = trimmed
+        try:
+            assert gemini_ast_hits(source, f), (f, name)
+        finally:
+            AST_ALLOWLIST[:] = original

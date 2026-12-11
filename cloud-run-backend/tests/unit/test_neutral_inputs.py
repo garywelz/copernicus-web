@@ -61,9 +61,15 @@ def test_the_deep_analysis_prompt_asks_what_the_paper_shows_in_neutral_words(mon
     assert analysis.paradigm_shifts == analysis.significance                      # read-only alias for the older generation paths
 
 
-def test_an_unparseable_deep_analysis_has_no_invented_significance(monkeypatch):
-    prompt, analysis = capture_deep_prompt(monkeypatch, "I could not produce JSON for this one.")
-    assert analysis.analysis_failed is True and analysis.significance == []
+@pytest.mark.parametrize("bad, why", [("I could not produce JSON for this one.", "not valid JSON"),
+                                      ('{"summary": "S", "key_findings": ["F"', "not valid JSON"),
+                                      ('{"summary": "S", "key_findings": ["F"], "significance": [], "interdisciplinary_connections": [], '
+                                       '"implications": [], "methodology_analysis": "M", "future_research_directions": []}',
+                                       "lacks the field 'confidence_score'")])
+def test_an_unparseable_or_incomplete_deep_analysis_raises(monkeypatch, bad, why):
+    """#274 (Codex review 6301014915): no placeholder analysis is made from raw text, and no field is defaulted."""
+    with pytest.raises(Exception, match="Paper analysis failed: paper_processor: .*" + why):
+        capture_deep_prompt(monkeypatch, bad)
 
 
 # ---------------------------------------------------------------- the quick analysis prompt (enhanced_research_service)
@@ -75,11 +81,32 @@ def test_the_quick_analysis_prompt_is_neutral_and_asks_for_significance_not_para
     assert "title exactly as given" in prompt and "accessible terms" not in prompt          # the model no longer rewrites the paper's title
 
 
-def test_a_missing_significance_defaults_to_none_stated_not_medium():
-    svc = ers.EnhancedResearchService("k")
-    a = svc._validate_paper_analysis({"title": "T", "summary": "S", "key_findings": ["F"], "methodology": "M", "implications": "I",
-                                      "related_work": "R", "technical_complexity": "low", "suggested_questions": [], "keywords": []})
-    assert a.significance == "none stated" and not hasattr(a, "paradigm_shift_potential")
+QUICK = {"title": "T", "summary": "S", "key_findings": ["F"], "methodology": "M", "implications": "I", "related_work": "R",
+         "technical_complexity": "low", "suggested_questions": [], "keywords": [], "significance": "none stated",
+         "interdisciplinary_connections": [], "practical_applications": [], "future_research_directions": []}
+
+
+def test_a_complete_quick_analysis_is_read_as_given():
+    a = ers.EnhancedResearchService("k")._validate_paper_analysis(dict(QUICK))
+    assert a.significance == "none stated" and a.analysis_failed is False and not hasattr(a, "paradigm_shift_potential")
+
+
+@pytest.mark.parametrize("change, why", [({"significance": None}, "lacks the field 'significance'"),
+                                         ({"summary": None}, "lacks the field 'summary'"),
+                                         ({"key_findings": "F"}, "the field 'key_findings' is a string, not a JSON array"),
+                                         ({"keywords": [1]}, "every item of 'keywords' must be a string"),
+                                         ({"methodology": ""}, "the field 'methodology' is empty")])
+def test_a_missing_or_wrongly_typed_quick_analysis_field_raises_and_is_not_defaulted(change, why):
+    from json_reply import StructuredReplyError
+    data = dict(QUICK)
+    for k, v in change.items():
+        if v is None:
+            del data[k]
+        else:
+            data[k] = v
+    with pytest.raises(StructuredReplyError) as e:
+        ers.EnhancedResearchService("k")._validate_paper_analysis(data)
+    assert str(e.value).startswith("research.paper_analysis: ") and why in str(e.value)
 
 
 def test_only_real_significance_notes_reach_the_generator():

@@ -160,14 +160,13 @@ def as_violations(result: "RefereeResult") -> List[Dict[str, Any]]:
 
 def parse(reply: str, script: str) -> (List[Dict[str, Any]], int):
     """The objections in one reply whose sentence occurs in the script, and how many were dropped because it did not."""
-    try:
-        data = json.loads(reply)
-    except ValueError:
-        m = re.search(r"\{.*\}", reply or "", re.S)
-        data = json.loads(m.group(0)) if m else {}
+    # Strict (json_reply, #274): a reply that is not a JSON object with an "objections" list raises, so the read is retried and then recorded
+    # as an error (which holds the episode); it is never read as "no objections".
+    from json_reply import parse_json_reply
+    data = parse_json_reply(reply, caller="referee", required={"objections": list})
     flat_script = _flat(script)
     kept, dropped = [], 0
-    for o in (data.get("objections") or []) if isinstance(data, dict) else []:
+    for o in data["objections"]:
         if not isinstance(o, dict):
             continue
         s = str(o.get("sentence") or "").strip()

@@ -20,6 +20,7 @@ import json
 from typing import Any, Dict
 
 from gemini_model import GEMINI_MODEL, GeminiReplyError, log_model_version, reply_text, rest_payload, rest_request
+from json_reply import StructuredReplyError, parse_json_reply
 
 GENERATOR_MODEL = GEMINI_MODEL   # gemini_model.py; the old 2.5-pro fallback is gone (#274)
 TEMPERATURE = 0.8
@@ -58,23 +59,32 @@ def parse_reply(payload: Dict[str, Any]) -> str:
         text = reply_text(payload)
     except GeminiReplyError as e:
         raise ModelReplyError(str(e))
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ModelReplyError(f"the reply is not valid JSON: {e}")
-    check_fields(data)
+    decode_episode(text, "gemini_generate", keywords=True)
     return text
 
 
-def check_fields(data: Any) -> Dict[str, Any]:
-    """A generated episode must be a JSON object with a non-empty title, script and description, and keywords; else ModelReplyError.
-    No field is filled in for the model (#274)."""
-    if not isinstance(data, dict):
-        raise ModelReplyError("the reply is not a JSON object")
-    missing = [k for k in ("title", "script", "description") if not str(data.get(k) or "").strip()] + [k for k in ("keywords",) if k not in data]
-    if missing:
-        raise ModelReplyError("the reply lacks " + ", ".join(missing))
+EPISODE_FIELDS = {"title": str, "script": str, "description": str}
+
+
+def decode_episode(text: str, caller: str, keywords: bool = False) -> Dict[str, Any]:
+    """A generated episode, decoded strictly (json_reply.parse_json_reply; Codex review 6301014915): one JSON object with a non-empty string
+    title, script and description (and, when ``keywords``, a list of strings). Nothing is repaired, extracted from prose or filled in:
+    anything else raises ModelReplyError naming ``caller``."""
+    required: Dict[str, Any] = dict(EPISODE_FIELDS)
+    if keywords:
+        required["keywords"] = list
+    try:
+        data = parse_json_reply(text, caller=caller, required=required)
+    except StructuredReplyError as e:
+        raise ModelReplyError(str(e))
+    if keywords and not all(isinstance(k, str) for k in data["keywords"]):
+        raise ModelReplyError(f"{caller}: every keyword must be a string")
     return data
+
+
+def check_fields(data: Any, caller: str = "episode") -> Dict[str, Any]:
+    """An already-decoded episode must have the same typed fields as decode_episode requires (keywords included); else ModelReplyError."""
+    return decode_episode(json.dumps(data), caller, keywords=True)
 
 
 def generate_json_reply(prompt: str, api_key: str, model: str = GENERATOR_MODEL, timeout: int = 300, post=None) -> str:

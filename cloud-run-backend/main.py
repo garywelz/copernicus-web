@@ -140,118 +140,12 @@ def retry_upload(max_retries=3, delay=2):
         return wrapper
     return decorator
 
-def _extract_json_from_response(text: str) -> dict:
-    """Extracts a JSON object from a string, even if it's embedded in other text."""
-    import re
-    import json
-    
-    # Regex to find a JSON object, potentially wrapped in markdown ```json ... ```
-    json_match = re.search(r'```json\s*(\{.*?\})\s*```|(\{.*?\})', text, re.DOTALL)
-    
-    if not json_match:
-        raise ValueError("No JSON object found in the AI's response.")
-        
-    # The regex has two capturing groups, one for the markdown case, one for the raw case.
-    json_str = json_match.group(1) or json_match.group(2)
-    
-    # Enhanced cleaning function for JSON strings
-    def clean_json_string(s):
-        """Clean JSON string by removing or replacing invalid control characters"""
-        import string
-        
-        # First pass: Remove all control characters except newlines, tabs, and carriage returns
-        cleaned = ""
-        for char in s:
-            if char in string.printable or char in '\n\t\r':
-                cleaned += char
-            else:
-                # Replace control characters with spaces
-                cleaned += ' '
-        
-        # Second pass: Fix common JSON issues
-        # Remove any null bytes
-        cleaned = cleaned.replace('\x00', '')
-        
-        # Fix escaped quotes that might be broken
-        cleaned = re.sub(r'\\"([^"]*?)\\""', r'\\"\1\\"', cleaned)
-        
-        # Remove any trailing commas before closing braces/brackets
-        cleaned = re.sub(r',(\s*[}\]])', r'\1', cleaned)
-        
-        # Fix any broken escape sequences
-        cleaned = re.sub(r'\\([^"\\/bfnrtu])', r'\1', cleaned)
-        
-        return cleaned
-    
-    # Multiple parsing attempts with different cleaning strategies
-    parsing_attempts = [
-        # Attempt 1: Original JSON
-        lambda: json.loads(json_str),
-        
-        # Attempt 2: Basic cleaning
-        lambda: json.loads(clean_json_string(json_str)),
-        
-        # Attempt 3: Remove all control characters
-        lambda: json.loads(re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', json_str)),
-        
-        # Attempt 4: More aggressive cleaning
-        lambda: json.loads(re.sub(r'[^\x20-\x7E\n\t\r]', '', json_str)),
-        
-        # Attempt 5: Try to fix common JSON structure issues
-        lambda: json.loads(re.sub(r',(\s*[}\]])', r'\1', clean_json_string(json_str))),
-        
-        # Attempt 6: Last resort - try to extract just the essential parts
-        lambda: _extract_essential_json(json_str)
-    ]
-    
-    for i, attempt in enumerate(parsing_attempts, 1):
-        try:
-            result = attempt()
-            structured_logger.debug("JSON parsing succeeded",
-                                   attempt=i,
-                                   total_attempts=len(parsing_attempts))
-            return result
-        except json.JSONDecodeError as e:
-            structured_logger.debug("JSON parsing attempt failed",
-                                   attempt=i,
-                                   total_attempts=len(parsing_attempts),
-                                   error=str(e))
-            if i == len(parsing_attempts):
-                # Last attempt failed, show detailed error
-                structured_logger.error("All JSON parsing attempts failed",
-                                       total_attempts=len(parsing_attempts),
-                                       original_text_snippet=json_str[:300] if json_str else None)
-                raise ValueError(f"Failed to decode extracted JSON after {len(parsing_attempts)} attempts: {e}\nOriginal text snippet: {json_str[:200]}...")
-        except Exception as e:
-            structured_logger.warning("JSON parsing attempt failed with unexpected error",
-                                     attempt=i,
-                                     total_attempts=len(parsing_attempts),
-                                     error=str(e))
-            if i == len(parsing_attempts):
-                raise
-
-def _extract_essential_json(json_str: str) -> dict:
-    """Last resort: Try to extract essential JSON structure even if malformed"""
-    import re
-    
-    # Try to find title and script even in malformed JSON
-    title_match = re.search(r'"title"\s*:\s*"([^"]+)"', json_str)
-    script_match = re.search(r'"script"\s*:\s*"([^"]*)"', json_str, re.DOTALL)
-    
-    if title_match and script_match:
-        title = title_match.group(1)
-        script = script_match.group(1)
-        
-        # Clean up the script
-        script = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', script)
-        script = script.replace('\\n', '\n').replace('\\t', '\t').replace('\\"', '"')
-        
-        return {
-            "title": title,
-            "script": script
-        }
-    else:
-        raise ValueError("Could not extract essential JSON structure")
+def _extract_json_from_response(text: str, caller: str = "main.episode") -> dict:
+    """A generated episode, decoded strictly (gemini_generate.decode_episode; Codex review 6301014915): one JSON object, optionally in one code
+    fence, with non-empty string title, script and description. Nothing is repaired, cut out of prose or filled in; malformed, truncated or
+    incomplete output raises ModelReplyError naming the caller."""
+    from gemini_generate import decode_episode
+    return decode_episode(text, caller)
 
 # Vertex AI and Secret Manager imports
 try:
@@ -772,7 +666,7 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
         response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.paper_podcast",
                                                 max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.paper_podcast")
             structured_logger.info("Research-driven podcast content generated successfully",
                                   model=model_name)
             return content
@@ -902,7 +796,7 @@ After generating the main content, create a detailed description following this 
         response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.topic_research",
                                                 max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.topic_research")
             
             # Apply content fixes
             if 'script' in content:
@@ -1043,7 +937,7 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
                                         temperature=0.8, top_p=0.95)
         
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.vertex_generate")
             structured_logger.info("Vertex AI research-driven podcast content generated successfully",
                                   model=model_name)
             return content
@@ -1156,7 +1050,7 @@ Generate a detailed, engaging episode description (aim for 2500-3500 characters 
                                         temperature=0.8, top_p=0.95)
         
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.vertex_generate")
             
             # Apply content fixes
             if 'script' in content:
@@ -1834,6 +1728,16 @@ class ResearchPaperModel(BaseModel):
     preprocessing: Optional[ResearchPaperPreprocessing] = None
 
 
+PREPROCESS_FIELDS = {"key_findings": list, "summary": str, "entities": dict}
+
+
+def parse_preprocessing(text: str) -> dict:
+    """A preprocessing reply, strictly (json_reply, #274): a JSON object with every field typed; nothing cut out of prose, nothing
+    defaulted. Anything else raises StructuredReplyError naming main.preprocess."""
+    from json_reply import parse_json_reply
+    return parse_json_reply(text, caller="main.preprocess", required=PREPROCESS_FIELDS)
+
+
 async def preprocess_paper_with_llm(paper: ResearchPaperModel) -> ResearchPaperPreprocessing:
     """Preprocess a research paper using LLM to extract key information"""
     try:
@@ -1868,16 +1772,11 @@ Format your response as JSON with keys: key_findings (array), summary (string), 
         else:
             raise Exception("No AI model available for preprocessing")
 
-        # The reply must be a JSON object; anything else fails the preprocessing (no summary made from raw text)
-        json_start = response_text.find('{')
-        json_end = response_text.rfind('}') + 1
-        if json_start == -1 or json_end <= json_start:
-            raise ValueError("the preprocessing reply is not a JSON object")
-        parsed_data = json.loads(response_text[json_start:json_end])
+        parsed_data = parse_preprocessing(response_text)
         return ResearchPaperPreprocessing(
-            key_findings=parsed_data.get('key_findings', []),
-            llm_summary=parsed_data.get('summary', ''),
-            entities_extracted=parsed_data.get('entities', {}),
+            key_findings=parsed_data['key_findings'],
+            llm_summary=parsed_data['summary'],
+            entities_extracted=parsed_data['entities'],
             processed_by_model=model_used,
             processed_at=datetime.utcnow().isoformat()
         )

@@ -462,21 +462,13 @@ def _locate(text: str, quote: str) -> int:
 
 
 def _parse(raw: str):
-    """JSON from the model's answer: plain, then with code fences removed, then with stray backslashes (LaTeX in a
-    quoted passage is not a valid JSON escape) doubled. Returns None if nothing parses."""
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
-    for variant in (text, text.replace("\\", "\\\\").replace('\\\\"', '\\"')):
-        try:
-            return json.loads(variant)
-        except Exception:
-            pass
-        i = variant.find("{")
-        if i > 0:
-            try:
-                return json.JSONDecoder().raw_decode(variant[i:])[0]
-            except Exception:
-                pass
-    return None
+    """The model's answer, decoded strictly (json_reply.parse_json_reply, #274): one optional code fence removed, nothing repaired. A reply
+    that is not a JSON object with a "mentions" list raises NamingCheckUnavailable."""
+    from json_reply import parse_json_reply
+    try:
+        return parse_json_reply(raw, caller="named-work extraction", required={"mentions": list})
+    except ValueError as e:
+        raise NamingCheckUnavailable(f"named-work extraction returned an unparseable answer: {e}", raw)
 
 
 # ---------------------------------------------------------------- the check
@@ -486,10 +478,7 @@ async def _extract(llm_call: LlmCall, label: str, text: str) -> List[Dict[str, A
         raw = await llm_call(SYSTEM, user)
     except Exception as e:
         raise NamingCheckUnavailable(f"named-work extraction failed: {type(e).__name__}: {e}")
-    data = _parse(raw)
-    ms = data.get("mentions") if isinstance(data, dict) else None
-    if not isinstance(ms, list):
-        raise NamingCheckUnavailable("named-work extraction returned an unparseable answer", raw)
+    ms = _parse(raw)["mentions"]
     out = []
     for m in ms:
         if not isinstance(m, dict) or not (m.get("quote") or "").strip():

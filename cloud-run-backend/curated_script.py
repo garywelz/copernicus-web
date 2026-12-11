@@ -30,6 +30,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tup
 import curated_checks as cc
 import curated_mode as cm
 from channel import CHANNEL_NAME_SPOKEN
+from json_reply import StructuredReplyError, parse_json_reply
 import curated_sources as cs
 from speakable import spoken_source, speakable
 
@@ -206,12 +207,14 @@ def is_attributed(claim: str, outlet: str) -> bool:
 
 
 def parse_notes_reply(reply: str) -> List[str]:
+    # Strict (json_reply, #274): a JSON object with a "notes" list of {"claim": text}; anything else raises, nothing is coerced
     try:
-        data = json.loads(reply)
-        claims = [str(n.get("claim", "")).strip() if isinstance(n, dict) else str(n).strip() for n in data.get("notes", [])]
-    except (ValueError, AttributeError):
-        raise ScriptPipelineError("a notes reply that is not the JSON asked for")
-    return [c for c in claims if c]
+        notes = parse_json_reply(reply, caller="notes", required={"notes": list})["notes"]
+        if not all(isinstance(n, dict) and isinstance(n.get("claim"), str) for n in notes):
+            raise ValueError("notes: every note must be an object with a text claim")
+    except ValueError as e:
+        raise ScriptPipelineError(f"a notes reply that is not the JSON asked for ({e})")
+    return [n["claim"].strip() for n in notes if n["claim"].strip()]
 
 
 def note_violations(claims: Sequence[str], text: str, outlet: str = "") -> List[Dict[str, Any]]:
@@ -424,10 +427,10 @@ def section_user_prompt(section: Section, done: Dict[str, str], window: Optional
 
 
 def parse_dialogue(reply: str) -> str:
-    try:
-        text = str(json.loads(reply).get("dialogue", ""))
-    except (ValueError, AttributeError):
-        raise SectionFormatError("the reply is not the JSON asked for")
+    try:   # strict (json_reply, #274): a JSON object with a non-empty "dialogue" string, nothing else accepted
+        text = parse_json_reply(reply, caller="section writer", required={"dialogue": str})["dialogue"]
+    except ValueError as e:
+        raise SectionFormatError(f"the reply is not the JSON asked for ({e})")
     lines = [ln.strip() for ln in text.replace("\r", "").split("\n") if ln.strip()]
     if not lines:
         raise SectionFormatError("the dialogue is empty")
@@ -831,6 +834,15 @@ METADATA_SYSTEM = (
     "Keywords: 5 to 8 plain phrases.")
 
 
+def parse_metadata(reply: str) -> Tuple[str, str, List[str]]:
+    """(title, description, keywords) from a metadata reply, strictly (json_reply, #274): all three present and typed, every keyword a
+    string; anything else raises StructuredReplyError (a ValueError). Nothing is filled in for the model."""
+    data = parse_json_reply(reply, caller="metadata", required={"title": str, "description": str, "keywords": list})
+    if not all(isinstance(k, str) for k in data["keywords"]):
+        raise StructuredReplyError("metadata: every keyword must be a string")
+    return data["title"].strip(), data["description"].strip(), [k.strip() for k in data["keywords"] if k.strip()][:8]
+
+
 async def write_metadata(llm: LlmCall, script: str, allowed: str, validate: Callable[[str, str], Any], title_override: Optional[str] = None,
                          fallback_description: str = "", max_repairs: int = 2) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """(metadata, trace). `validate(title, description)` returns problems (empty = fine). After max_repairs repairs the description is the code-built
@@ -839,10 +851,10 @@ async def write_metadata(llm: LlmCall, script: str, allowed: str, validate: Call
     feedback = ""
     for attempt in range(max_repairs + 1):
         try:
-            data = json.loads(await llm(METADATA_SYSTEM, f"{allowed}\n\nSCRIPT:\n{script}{feedback}"))
-            title, desc = str(data.get("title") or "").strip(), str(data.get("description") or "").strip()
-            keywords = [str(k).strip() for k in (data.get("keywords") or []) if str(k).strip()][:8]
-        except (ValueError, AttributeError):
+            # Strict (json_reply, #274): title, description and keywords must all be there and typed; otherwise this attempt has no
+            # metadata and is repaired like any other failure (no field is filled in for the model)
+            title, desc, keywords = parse_metadata(await llm(METADATA_SYSTEM, f"{allowed}\n\nSCRIPT:\n{script}{feedback}"))
+        except ValueError:
             title, desc, keywords = "", "", []
         title = title_override or title
         problems = ["the title or the description is missing"]
