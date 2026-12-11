@@ -411,3 +411,55 @@ def test_every_ast_allowlist_entry_is_still_needed():
             assert gemini_ast_hits(source, f), (f, name)
         finally:
             AST_ALLOWLIST[:] = original
+
+
+# ---------------------------------------------------------------- the referee's Gemini judge: medium thinking (Gary, 2026-12-11, #274)
+def _referee_bodies():
+    import hostile_referee as hr
+    seen = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen.setdefault("bodies", []).append((url, json))
+        if "openai" in url:
+            return NS(status_code=200, json=lambda: {"choices": [{"finish_reason": "stop", "message": {"content": '{"objections": []}'}}]})
+        return NS(status_code=200, json=lambda: {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"objections": []}'}]}}],
+                                                 "modelVersion": "gemini-3.8-flash"})
+    run(hr._gemini_call(hr.ROSTER_B["google"], "k", post=post)("SYS", "USER"))
+    run(hr._openai_call(hr.ROSTER_B["openai"], "k", post=post)("SYS", "USER"))
+    return seen["bodies"]
+
+
+def test_the_referees_gemini_judge_thinks_at_medium_with_32768_tokens():
+    import hostile_referee as hr
+    assert hr.REFEREE_GEMINI_THINKING_LEVEL == "medium" and hr.REFEREE_GEMINI_MAX_OUTPUT_TOKENS == 32768
+    (gurl, gbody), _ = _referee_bodies()
+    gc = gbody["generationConfig"]
+    assert gurl.endswith("/models/gemini-3.8-flash:generateContent")
+    assert gc["thinkingConfig"] == {"thinkingLevel": "medium"} and gc["maxOutputTokens"] == 32768
+    assert gc["temperature"] == 0 and gc["responseMimeType"] == "application/json"
+
+
+def test_the_referees_openai_judge_is_unchanged():
+    import hostile_referee as hr
+    _, (ourl, obody) = _referee_bodies()
+    assert ourl == "https://api.openai.com/v1/chat/completions" and obody["model"] == "gpt-5.4-mini-2026-03-17"
+    assert obody["max_completion_tokens"] == hr.MAX_OUTPUT_TOKENS == 4096 and obody["temperature"] == 0
+
+
+def test_every_other_gemini_caller_stays_at_low():
+    import curated_pipeline as cp
+    import gemini_generate as gg
+    import named_work_check as nw
+    assert gm.GEMINI_THINKING_LEVEL == "low" and gm.thinking_config("gemini-3.8-flash", 0) == {"thinkingLevel": "low"}
+    assert nw.check_request("S", "U", "gemini-3.8-flash")["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert gg.build_request("p")["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    seen = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen["gc"] = json["generationConfig"]
+        return NS(status_code=200, json=lambda: {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"dialogue": "HOST: Hi."}'}]}}]})
+    run(cp.make_writer_llm("k", post=post)("S", "U"))
+    assert seen["gc"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    # Only the referee names a thinking level; every other module takes the pinned one
+    named = sorted({rel for rel, n, code in _code_lines() if "thinking_level=" in code and rel != "gemini_model.py"})
+    assert named == ["hostile_referee.py"]

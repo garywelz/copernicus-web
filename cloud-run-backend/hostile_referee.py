@@ -34,7 +34,12 @@ MIN_VALID_READS = len(REFEREE_MEMBERS)
 # The fields of one objection, as the prompt asks for them; each must be there, a non-empty string (kind one of KINDS)
 OBJECTION_FIELDS = {"sentence": str, "kind": str, "reason": str, "source": str}
 MAX_SOURCE_CHARS = 24_000            # per source; a statement or passage longer than this is cut, and the prompt says so
-MAX_OUTPUT_TOKENS = 4096
+MAX_OUTPUT_TOKENS = 4096             # the OpenAI judge's limit (unchanged)
+# The Gemini judge thinks at "medium", not the pinned "low" every other Gemini call uses (Gary, 2026-12-11, #274). At "low" it almost stopped
+# objecting (biology: 0 objections from 6 output tokens, twice); at "medium" it gave 2-3 per read but used up to ~16,000 output tokens
+# on a maths script, so its limit is 32768: at 16384 a long read would stop at MAX_TOKENS, which is a failed read and holds the episode.
+REFEREE_GEMINI_THINKING_LEVEL = "medium"
+REFEREE_GEMINI_MAX_OUTPUT_TOKENS = 32768
 KINDS = ("claim_beyond_sources", "misattribution", "status_overstated", "number_wrong", "unsourced_history", "ai_claim_beyond_source",
          "quote_not_in_source", "verification_upgraded", "other")
 
@@ -268,13 +273,15 @@ def _openai_call(model: str, api_key: str, post=None) -> LlmCall:
 def _gemini_call(model: str, api_key: str, post=None) -> LlmCall:
     """The Google judge. Its model is pinned by the roster (ROSTER_B), not by gemini_model.GEMINI_MODEL: the referee's judges are the
     models the evaluation measured, so a GEMINI_MODEL override must not change them (the one documented exception in
-    tests/unit/test_gemini_model.py). Its settings are explicit, as for every Gemini call: temperature 0, JSON out, an output limit, and
-    thinking at the pinned low level, which is how copernicus-eval runs gemini-3.8-flash (thinkingLevel "low", Gary 2026-12-09)."""
+    tests/unit/test_gemini_model.py). Its settings are explicit, as for every Gemini call: temperature 0, JSON out, an output limit of
+    REFEREE_GEMINI_MAX_OUTPUT_TOKENS (32768), and thinking at REFEREE_GEMINI_THINKING_LEVEL ("medium"). Not the eval's "low": the eval
+    checks single claims, while the referee hunts for objections across a whole script, and at "low" it barely read (Gary, 2026-12-11)."""
     from gemini_model import log_model_version, reply_text, rest_payload, rest_request
 
     async def call(system: str, user: str) -> str:
         def go() -> str:
-            body = rest_request(user, model, MAX_OUTPUT_TOKENS * 4, system=system, temperature=0, json_mode=True)
+            body = rest_request(user, model, REFEREE_GEMINI_MAX_OUTPUT_TOKENS, system=system, temperature=0, json_mode=True,
+                                thinking_level=REFEREE_GEMINI_THINKING_LEVEL)
             payload = rest_payload(body, api_key, model, timeout=180, post=post)
             log_model_version(model, payload, "referee")
             return reply_text(payload)
