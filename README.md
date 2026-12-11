@@ -1,12 +1,13 @@
 # copernicus-web
 
 **The core monorepo of the CopernicusAI Knowledge Engine.** It holds the Knowledge
-Engine backend, the Next.js frontend, the suite's governance documents, and the
-static assets behind several of the science-suite Hugging Face Spaces.
+Engine backend, the Next.js frontend, and the static assets behind several of the
+science-suite Hugging Face Spaces.
 
 The name is historical: this began as a website and grew into the umbrella's
-infrastructure. Governance for the whole suite lives in [`governance/`](governance/)
-and is the record of truth for every project that inherits from the engine.
+infrastructure. Governance for the whole suite lives in its own public repo,
+[copernicus-governance](https://github.com/garywelz/copernicus-governance), and is the
+record of truth for every project that inherits from the engine.
 
 **Copyright (c) 2025–2026 Gary Welz / CopernicusAI**
 **Licensed under the MIT License** — see [LICENSE](LICENSE).
@@ -15,7 +16,7 @@ and is the record of truth for every project that inherits from the engine.
 
 | Path | What it is |
 |---|---|
-| `governance/` | Canonical suite governance — Constitution, Methods Catalog, Resource Pointer Manifest, Suite Reorganization Plan. Fetch these live; uploaded copies go stale. |
+| `governance/` | A pointer only: suite governance moved to `copernicus-governance` on 2026-12-11. |
 | `cloud-run-backend/` | The Knowledge Engine backend (FastAPI on Cloud Run): retrieval, research pipeline, podcast generation, content endpoints. Not a separate repo — no nested `.git` or submodule. |
 | `app/`, `components/`, `lib/`, `api/` | Next.js 14 frontend — podcast episode browser, knowledge-engine views, dashboard, create flow. |
 | `huggingface-space/` | Static site for the `copernicusai` Space, plus the scripts that publish catalogs, status pages, and the discipline process databases. |
@@ -25,12 +26,13 @@ and is the record of truth for every project that inherits from the engine.
 | `tda-analysis/`, `glmp-tda-analysis/` | Topological-data-analysis work over the GLMP flowchart corpus. |
 
 Agent working rules, the repo↔Space map, and the suite's non-negotiables are in
-[`governance/AGENT_ROLES.md`](governance/AGENT_ROLES.md); this repo's agent notes are in
+[`AGENT_ROLES.md`](https://github.com/garywelz/copernicus-governance/blob/main/governance/AGENT_ROLES.md)
+in copernicus-governance; this repo's agent notes are in
 [`AGENTS.md`](AGENTS.md).
 
 ## Related
 
-- **Constitution** — [`governance/CONSTITUTION.md`](governance/CONSTITUTION.md)
+- **Constitution** — [`CONSTITUTION.md`](https://github.com/garywelz/copernicus-governance/blob/main/governance/CONSTITUTION.md) in copernicus-governance
 - **Engines** — [glmp](https://github.com/garywelz/glmp) (biology) · [atap](https://github.com/garywelz/atap) (mathematics)
 - **Methods & Tools** — [progframe](https://github.com/garywelz/progframe)
 - **Live Space** — [huggingface.co/spaces/garywelz/copernicusai](https://huggingface.co/spaces/garywelz/copernicusai)
