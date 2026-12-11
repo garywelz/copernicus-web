@@ -34,13 +34,13 @@ def test_text_that_is_not_complete_json_still_raises(bad):
         parse_json_reply(bad)
 
 
-def test_the_analysis_callers_use_it_and_thinking_is_off():
+def test_the_analysis_callers_use_it_and_thinking_is_off_or_low():
     import inspect
     import enhanced_research_service as ers
     import paper_processor
     assert "parse_json_reply(response)" in inspect.getsource(ers.EnhancedResearchService._analyze_single_paper)
     assert "parse_json_reply(response.text)" in inspect.getsource(paper_processor.analyze_paper_with_gemini)
-    assert '"thinkingBudget": 0' in inspect.getsource(ers.EnhancedResearchService._call_google_ai)
+    assert "thinking_config(GEMINI_MODEL, 0)" in inspect.getsource(ers.EnhancedResearchService._call_google_ai)   # off on 2.x, low on 3.x
 
 
 BS = chr(92)

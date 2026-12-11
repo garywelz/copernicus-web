@@ -444,7 +444,8 @@ Until next time, keep questioning, keep exploring, and keep pushing the boundari
 
     async def _call_google_ai(self, prompt: str, max_tokens: int = 1000) -> str:
         """Call Google AI API with structured prompts"""
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        from gemini_model import GEMINI_MODEL, log_model_version, output_limit, thinking_config
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
         
         headers = {
             "Content-Type": "application/json",
@@ -456,11 +457,12 @@ Until next time, keep questioning, keep exploring, and keep pushing the boundari
                 "parts": [{"text": prompt}]
             }],
             "generationConfig": {
-                "maxOutputTokens": max_tokens,
+                # Hidden reasoning counts against maxOutputTokens; with it on, a 1500-token limit cut the JSON off mid-string
+                # (2.5 Flash, 2026-10-12). A 2.x model gets thinking off; a 3.x model cannot switch it off, so it gets the low level
+                # and THINKING_HEADROOM more output tokens on top of what the caller asked for (#274).
+                "maxOutputTokens": output_limit(GEMINI_MODEL, max_tokens),
                 "temperature": 0.7,
-                # gemini-2.5-flash counts its hidden reasoning against maxOutputTokens; with it on, a 1500-token limit cut the
-                # JSON off mid-string (seen 2026-10-12). These calls extract structured text and need no reasoning.
-                "thinkingConfig": {"thinkingBudget": 0}
+                "thinkingConfig": thinking_config(GEMINI_MODEL, 0)
             }
         }
         
@@ -468,7 +470,9 @@ Until next time, keep questioning, keep exploring, and keep pushing the boundari
             async with session.post(url, headers=headers, json=data) as response:
                 if response.status == 200:
                     result = await response.json()
-                    return result["candidates"][0]["content"]["parts"][0]["text"]
+                    log_model_version(GEMINI_MODEL, result, "research_analysis")
+                    parts = result["candidates"][0]["content"]["parts"]
+                    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
                 else:
                     raise Exception(f"Google AI API error: {response.status}")
 

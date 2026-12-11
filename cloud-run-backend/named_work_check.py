@@ -17,6 +17,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
+from gemini_model import GEMINI_MODEL, log_model_version, output_limit, thinking_config
+
 LlmCall = Callable[[str, str], Awaitable[str]]  # (system, user) -> JSON text
 
 PROMPT_ID = "NAMED-WORKS@1"
@@ -682,10 +684,12 @@ CHECK_THINKING_BUDGET = 0     # these calls extract structured text and need no 
 #                               2026-10-12 and on the naming check on Cloud Run on 2026-10-14: four unreadable answers in a row, 30 s each)
 
 
-def check_request(system: str, user: str) -> Dict[str, Any]:
+def check_request(system: str, user: str, model: str = GEMINI_MODEL) -> Dict[str, Any]:
+    """A check call's body. A 2.x model gets thinking off (CHECK_THINKING_BUDGET); a 3.x model cannot switch thinking off, so it gets the
+    pinned low level (gemini_model.thinking_config), and the output limit leaves room for it."""
     return {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"parts": [{"text": user}]}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": CHECK_MAX_OUTPUT_TOKENS, "responseMimeType": "application/json",
-                                 "thinkingConfig": {"thinkingBudget": CHECK_THINKING_BUDGET}}}
+            "generationConfig": {"temperature": 0, "maxOutputTokens": output_limit(model, CHECK_MAX_OUTPUT_TOKENS), "responseMimeType": "application/json",
+                                 "thinkingConfig": thinking_config(model, CHECK_THINKING_BUDGET)}}
 
 
 def check_reply_text(payload: Dict[str, Any]) -> str:
@@ -700,7 +704,7 @@ def check_reply_text(payload: Dict[str, Any]) -> str:
     return "".join(p.get("text", "") for p in parts if not p.get("thought"))
 
 
-def make_gemini_llm_call(api_key: str, model: str = "gemini-2.5-flash", post=None) -> LlmCall:
+def make_gemini_llm_call(api_key: str, model: str = GEMINI_MODEL, post=None) -> LlmCall:
     """Production wrapper: the same Google AI key the generator already uses, temperature 0, JSON out, thinking off (REST, because the older
     SDK cannot set the thinking budget). Used by the naming check, the attribution check and the focused-query writer."""
     import requests
@@ -709,9 +713,11 @@ def make_gemini_llm_call(api_key: str, model: str = "gemini-2.5-flash", post=Non
     async def call(system: str, user: str) -> str:
         def run() -> str:
             r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=check_request(system, user), timeout=120)
+                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=check_request(system, user, model), timeout=120)
             if r.status_code != 200:
                 raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            return check_reply_text(r.json())
+            payload = r.json()
+            log_model_version(model, payload, "check")
+            return check_reply_text(payload)
         return await asyncio.to_thread(run)
     return call

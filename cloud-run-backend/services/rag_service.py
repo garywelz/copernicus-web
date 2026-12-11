@@ -17,6 +17,7 @@ from google.cloud import firestore
 from services.embedding_service import get_embedding_service
 from mcp_server.tools.vector_search import search_semantic
 from utils.logging import structured_logger
+from gemini_model import log_model_version, output_limit
 from config.database import db as firestore_db
 
 logger = logging.getLogger(__name__)
@@ -234,8 +235,9 @@ class RAGService:
                 VERTEX_AI_REGION = os.getenv("GCP_REGION", "us-central1")
                 vertexai.init(project=GCP_PROJECT_ID, location=VERTEX_AI_REGION)
                 from vertexai.generative_models import GenerativeModel
-                self.model = GenerativeModel("gemini-2.5-flash")
-                self.model_name = "gemini-2.5-flash"
+                from gemini_model import GEMINI_MODEL   # one model for every Gemini call (#274)
+                self.model = GenerativeModel(GEMINI_MODEL)
+                self.model_name = GEMINI_MODEL
                 self.llm_provider = "vertex"
                 structured_logger.info("RAG LLM initialized with Vertex AI (fallback)")
             except Exception as e:
@@ -273,9 +275,11 @@ class RAGService:
                 prompt,
                 generation_config={
                     "temperature": 0.2,
-                    "max_output_tokens": 1024,
+                    # 1024 before #274; a 3.x model's thinking counts against the limit, so it gets THINKING_HEADROOM more
+                    "max_output_tokens": output_limit(self.model_name, 1024),
                 },
             )
+            log_model_version(self.model_name, response, "rag")
             return response.text
 
         raise RuntimeError("No LLM configured for RAG generation")

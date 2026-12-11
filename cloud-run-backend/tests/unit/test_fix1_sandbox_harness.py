@@ -166,7 +166,7 @@ def test_the_harness_copy_of_the_gemini_call_sends_the_same_generation_config_as
     from pathlib import Path
     real = inspect.getsource(ers.EnhancedResearchService._call_google_ai)
     harness = (Path(__file__).resolve().parents[2] / "scripts" / "fix1_sandbox.py").read_text(encoding="utf-8")
-    for needle in ('"thinkingBudget": 0', '"temperature": 0.7', "gemini-2.5-flash:generateContent"):
+    for needle in ("thinking_config(GEMINI_MODEL, 0)", '"temperature": 0.7', "{GEMINI_MODEL}:generateContent", "output_limit(GEMINI_MODEL, max_tokens)"):
         assert needle in real and needle in harness, needle
 
 

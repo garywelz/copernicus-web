@@ -743,8 +743,9 @@ class KnowledgeMapService:
                 if not vertexai.is_initialized():
                     vertexai.init(project=project_id, location=region)
                 
-                # Updated to gemini-2.5-flash (gemini-2.0 models deprecated June 1, 2026)
-                model = GenerativeModel("gemini-2.5-flash")
+                # One model for every Gemini call (gemini_model.py, #274)
+                from gemini_model import GEMINI_MODEL, log_model_version
+                model = GenerativeModel(GEMINI_MODEL)
                 
                 papers_to_extract = papers
                 if max_papers_for_llm:
@@ -771,6 +772,7 @@ Format: ["concept1", "concept2", "concept3"]
 Only return the JSON array, no other text."""
 
                         response = model.generate_content(prompt)
+                        log_model_version(GEMINI_MODEL, response, "knowledge_map")
                         concepts_text = response.text.strip()
                         
                         # Parse JSON

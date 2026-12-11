@@ -246,6 +246,7 @@ def _openai_call(model: str, api_key: str, post=None) -> LlmCall:
 
 def _gemini_call(model: str, api_key: str, post=None) -> LlmCall:
     import requests
+    from gemini_model import log_model_version
     from named_work_check import check_reply_text
     send = post or requests.post
 
@@ -258,7 +259,9 @@ def _gemini_call(model: str, api_key: str, post=None) -> LlmCall:
                      headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=body, timeout=180)
             if r.status_code != 200:
                 raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            return check_reply_text(r.json())
+            payload = r.json()
+            log_model_version(model, payload, "referee")
+            return check_reply_text(payload)
         return await asyncio.to_thread(go)
     return call
 

@@ -45,7 +45,10 @@ import named_work_check as nw
 import paper_confirmation as pc
 from models.podcast import PodcastRequest
 
-PRICE = {"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-pro": (1.25, 10.00)}  # USD per million tokens (list prices, 2026-10-06)
+from gemini_model import GEMINI_MODEL, output_limit, thinking_config
+
+# USD per million tokens (list prices; 2.5 read 2026-10-06; 3.8 Flash read 2026-12-09, through 2026-12-31, then (1.50, 7.50) from 2027-01-01)
+PRICE = {"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-pro": (1.25, 10.00), "gemini-3.8-flash": (0.75, 3.75)}
 SECRETS = {  # same names main.py loads at startup
     "PUBMED_API_KEY": "pubmed-api-key", "NASA_ADS_TOKEN": "nasa-ads-token", "ZENODO_API_KEY": "zenodo-api-key",
     "NEWS_API_KEY": "news-api-key", "YOUTUBE_API_KEY": "youtube-api-key", "CORE_API_KEY": "core-api-key",
@@ -110,10 +113,11 @@ def install_metering(ledger: Ledger, tag_ref: Dict[str, str]) -> None:
 
     async def metered_rest(self, prompt: str, max_tokens: int = 1000) -> str:
         import aiohttp
-        ledger.guard("gemini-2.5-flash", int(len(prompt) / 3) + 50, max_tokens + 1024)
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        out_limit = output_limit(GEMINI_MODEL, max_tokens)
+        ledger.guard(GEMINI_MODEL, int(len(prompt) / 3) + 50, out_limit + 1024)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
         headers = {"Content-Type": "application/json", "x-goog-api-key": self.google_api_key}
-        data = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.7, "thinkingConfig": {"thinkingBudget": 0}}}  # must match enhanced_research_service._call_google_ai
+        data = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": out_limit, "temperature": 0.7, "thinkingConfig": thinking_config(GEMINI_MODEL, 0)}}  # must match enhanced_research_service._call_google_ai
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.post(url, headers=headers, json=data) as response:
@@ -126,8 +130,8 @@ def install_metering(ledger: Ledger, tag_ref: Dict[str, str]) -> None:
                 os._exit(3)
             raise
         u = result.get("usageMetadata", {})
-        ledger.record("gemini-2.5-flash", u.get("promptTokenCount", 0), (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0), tag_ref.get("tag", ""))
-        return result["candidates"][0]["content"]["parts"][0]["text"]
+        ledger.record(GEMINI_MODEL, u.get("promptTokenCount", 0), (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0), tag_ref.get("tag", ""))
+        return "".join(p.get("text", "") for p in result["candidates"][0]["content"]["parts"] if not p.get("thought"))
     ers.EnhancedResearchService._call_google_ai = metered_rest
 
     raw_path = os.environ.get("FIX1_RAW_FAILS")  # keep the raw text of every model reply that fails to parse

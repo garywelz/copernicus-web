@@ -36,7 +36,8 @@ def payload(text=None, finish="STOP", parts=None):
 def test_the_call_sets_temperature_limit_thinking_and_a_schema_that_requires_every_field():
     cfg = gg.build_request("PROMPT")["generationConfig"]
     assert cfg["temperature"] == 0.8 and cfg["topP"] == 0.95 and cfg["maxOutputTokens"] == 16384
-    assert cfg["thinkingConfig"] == {"thinkingBudget": 4096} and cfg["responseMimeType"] == "application/json"
+    assert cfg["thinkingConfig"] == {"thinkingLevel": "low"} and cfg["responseMimeType"] == "application/json"   # gemini-3.8-flash (#274)
+    assert gg.build_request("PROMPT", "gemini-2.5-flash")["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 4096}
     assert cfg["responseSchema"]["required"] == ["title", "script", "description", "keywords"]
     assert gg.build_request("PROMPT")["contents"][0]["parts"][0]["text"] == "PROMPT"
 
@@ -121,7 +122,7 @@ def generator_service(monkeypatch, replies):
     service.vertex_ai_model = None
     calls = []
 
-    def fake(prompt, key, model="gemini-2.5-flash", **k):
+    def fake(prompt, key, model="gemini-3.8-flash", **k):
         calls.append((model, key))
         r = replies[min(len(calls) - 1, len(replies) - 1)]
         if isinstance(r, Exception):
@@ -131,16 +132,17 @@ def generator_service(monkeypatch, replies):
     return service, calls
 
 
-def test_the_live_branch_uses_the_explicit_call_and_falls_back_to_the_other_model(monkeypatch):
-    service, calls = generator_service(monkeypatch, [gg.ModelReplyError("flash broke"), json.dumps(GOOD)])
+def test_the_live_branch_uses_the_explicit_call_with_the_one_configured_model(monkeypatch):
+    service, calls = generator_service(monkeypatch, [json.dumps(GOOD)])
     out = run(service.generate_content_from_research_context(PodcastRequest(topic="t"), wiring._ctx(), "THE-KEY"))
-    assert out["script"] == GOOD["script"] and calls == [("gemini-2.5-flash", "THE-KEY"), ("gemini-2.5-pro", "THE-KEY")]
+    assert out["script"] == GOOD["script"] and calls == [("gemini-3.8-flash", "THE-KEY")]
 
 
-def test_if_both_models_fail_the_last_error_is_raised(monkeypatch):
-    service, calls = generator_service(monkeypatch, [gg.ModelReplyError("flash broke"), gg.ModelReplyError("pro broke")])
-    with pytest.raises(gg.ModelReplyError, match="pro broke"):
+def test_there_is_no_fallback_model_a_failure_is_raised(monkeypatch):
+    service, calls = generator_service(monkeypatch, [gg.ModelReplyError("flash broke"), json.dumps(GOOD)])
+    with pytest.raises(gg.ModelReplyError, match="flash broke"):
         run(service.generate_content_from_research_context(PodcastRequest(topic="t"), wiring._ctx(), "k"))
+    assert calls == [("gemini-3.8-flash", "k")]
 
 
 def test_the_service_no_longer_calls_the_sdk_without_a_config():

@@ -13,6 +13,7 @@ import curated_script as csr
 import curated_sources as cs
 import rejection_log
 from curated_attribution import check_attributions_for
+from gemini_model import GEMINI_MODEL, log_model_version, output_limit
 from named_work_check import check_naming, check_reply_text, check_request
 from script_style import banned_phrase_hits, greeting_hits, prompt_list
 from speech_text import notation_problems
@@ -25,21 +26,23 @@ WRITER_TEMPERATURE = 0.6
 WRITER_MAX_OUTPUT_TOKENS = 8192
 
 
-def make_writer_llm(api_key: str, model: str = "gemini-2.5-flash", temperature: float = WRITER_TEMPERATURE, post=None) -> csr.LlmCall:
+def make_writer_llm(api_key: str, model: str = GEMINI_MODEL, temperature: float = WRITER_TEMPERATURE, post=None) -> csr.LlmCall:
     """The section writer: the same key and REST call as the checks, but with a little temperature and room for a section."""
     import requests
     send = post or requests.post
 
     async def call(system: str, user: str) -> str:
         def run() -> str:
-            body = check_request(system, user)
+            body = check_request(system, user, model)
             body["generationConfig"]["temperature"] = temperature
-            body["generationConfig"]["maxOutputTokens"] = WRITER_MAX_OUTPUT_TOKENS
+            body["generationConfig"]["maxOutputTokens"] = output_limit(model, WRITER_MAX_OUTPUT_TOKENS)
             r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                      headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=body, timeout=180)
             if r.status_code != 200:
                 raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            return check_reply_text(r.json())
+            payload = r.json()
+            log_model_version(model, payload, "writer")
+            return check_reply_text(payload)
         return await asyncio.to_thread(run)
     return call
 

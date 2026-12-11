@@ -7,8 +7,9 @@ the script (no description) or inside an unterminated string. This module makes 
 
 - temperature 0.8 and top_p 0.95, as the other branches of the service intend;
 - JSON mode with a schema that requires title, script, description and keywords, so a reply is valid JSON that has every field;
-- maxOutputTokens 16,384 (a normal reply is 1,500 to 5,000 tokens) and a thinking budget of 4,096 tokens, set the way the paper-analysis
-  calls set theirs (REST thinkingConfig; the older SDK has no field for it). A reply that does not end with STOP is an error.
+- maxOutputTokens 16,384 (a normal reply is 1,500 to 5,000 tokens) and, on a 2.x model, a thinking budget of 4,096 tokens, set the way the
+  paper-analysis calls set theirs (REST thinkingConfig; the older SDK has no field for it). The model is gemini_model.GEMINI_MODEL
+  (gemini-3.8-flash since #274), which takes thinkingLevel "low" instead. A reply that does not end with STOP is an error.
 
 Nothing here knows about podcasts; a failure raises ModelReplyError, which the caller treats as a model error (retried without using a
 content attempt).
@@ -20,8 +21,9 @@ from typing import Any, Dict
 
 import requests
 
-GENERATOR_MODEL = "gemini-2.5-flash"
-FALLBACK_MODEL = "gemini-2.5-pro"
+from gemini_model import GEMINI_MODEL, log_model_version, thinking_config
+
+GENERATOR_MODEL = GEMINI_MODEL   # gemini_model.py; the old 2.5-pro fallback is gone (#274)
 TEMPERATURE = 0.8
 TOP_P = 0.95
 MAX_OUTPUT_TOKENS = 16384
@@ -43,19 +45,19 @@ class ModelReplyError(Exception):
     """The model did not give a usable reply (HTTP error, blocked, cut off, not JSON, a field missing)."""
 
 
-def generation_config() -> Dict[str, Any]:
+def generation_config(model: str = GENERATOR_MODEL) -> Dict[str, Any]:
     return {
         "temperature": TEMPERATURE,
         "topP": TOP_P,
         "maxOutputTokens": MAX_OUTPUT_TOKENS,
         "responseMimeType": "application/json",
         "responseSchema": SCHEMA,
-        "thinkingConfig": {"thinkingBudget": THINKING_BUDGET},
+        "thinkingConfig": thinking_config(model, THINKING_BUDGET),
     }
 
 
-def build_request(prompt: str) -> Dict[str, Any]:
-    return {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config()}
+def build_request(prompt: str, model: str = GENERATOR_MODEL) -> Dict[str, Any]:
+    return {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config(model)}
 
 
 def parse_reply(payload: Dict[str, Any]) -> str:
@@ -87,7 +89,7 @@ def generate_json_reply(prompt: str, api_key: str, model: str = GENERATOR_MODEL,
     """One generateContent call (blocking). Returns the reply's JSON text or raises ModelReplyError."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        r = post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=build_request(prompt), timeout=timeout)
+        r = post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=build_request(prompt, model), timeout=timeout)
     except requests.RequestException as e:
         raise ModelReplyError(f"{type(e).__name__}: {e}")
     if r.status_code != 200:
@@ -96,4 +98,5 @@ def generate_json_reply(prompt: str, api_key: str, model: str = GENERATOR_MODEL,
         payload = r.json()
     except ValueError:
         raise ModelReplyError("the reply is not JSON")
+    log_model_version(model, payload, "gemini_generate")
     return parse_reply(payload)

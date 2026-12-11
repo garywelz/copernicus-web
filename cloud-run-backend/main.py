@@ -31,6 +31,7 @@ from xml.etree.ElementTree import Element, SubElement
 
 # Import structured logger from utils
 from utils.logging import structured_logger
+from gemini_model import GEMINI_MODEL, log_model_version
 
 # Import services
 from services.rss_service import rss_service
@@ -776,8 +777,8 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
         structured_logger.info("Generating podcast script from research analysis",
                               paper_title=paper.title[:50] if paper and paper.title else None)
         # Use Google AI API format (without models/ prefix) with fallback chain
-        # Only use stable 2.5 models - gemini-1.5-flash may not be available
-        fallback_models = ['gemini-2.5-flash', 'gemini-2.5-pro']
+        # One model for every Gemini call (gemini_model.py, #274); no fallback model
+        fallback_models = [GEMINI_MODEL]
         response_obj = None
         model_name = None
         last_error = None
@@ -789,6 +790,7 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
                 # Use google.generativeai.GenerativeModel (not client.models.generate_content)
                 generative_model = genai.GenerativeModel(model)
                 response_obj = generative_model.generate_content(prompt)
+                log_model_version(model, response_obj, "main.legacy_generate")
                 structured_logger.info("Google AI API successful", model=model, paper_title=paper.title[:50] if paper and paper.title else None)
                 break
             except Exception as e:
@@ -936,8 +938,8 @@ After generating the main content, create a detailed description following this 
         structured_logger.info("Generating topic-based research content with Gemini",
                               topic=request.topic)
         # Use Google AI API format (without models/ prefix) with fallback chain
-        # Only use stable 2.5 models - gemini-1.5-flash may not be available
-        fallback_models = ['gemini-2.5-flash', 'gemini-2.5-pro']
+        # One model for every Gemini call (gemini_model.py, #274); no fallback model
+        fallback_models = [GEMINI_MODEL]
         response_obj = None
         model_name = None
         last_error = None
@@ -949,6 +951,7 @@ After generating the main content, create a detailed description following this 
                 # Use google.generativeai.GenerativeModel (not client.models.generate_content)
                 generative_model = genai.GenerativeModel(model)
                 response_obj = generative_model.generate_content(prompt)
+                log_model_version(model, response_obj, "main.legacy_generate")
                 structured_logger.info("Google AI API successful", model=model, topic=request.topic)
                 break
             except Exception as e:
@@ -1104,24 +1107,13 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
     try:
         structured_logger.info("Generating podcast script from research analysis using Vertex AI",
                               paper_title=paper.title[:50] if paper and paper.title else None)
-        # Try Gemini 3.0 first, fallback to 2.5 if not available
-        model_name = 'models/gemini-3.0-flash'
-        try:
-            response = vertex_ai_model.models.generate_content(
-                model=model_name,
-                contents=prompt
-            )
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "does not exist" in error_msg:
-                structured_logger.info("Gemini 3.0 not available, falling back to 2.5")
-                model_name = 'models/gemini-2.5-flash'
-                response = vertex_ai_model.models.generate_content(
-                    model=model_name,
-                    contents=prompt
-                )
-            else:
-                raise
+        # One model for every Gemini call (gemini_model.py, #274); no fallback model
+        model_name = f'models/{GEMINI_MODEL}'
+        response = vertex_ai_model.models.generate_content(
+            model=model_name,
+            contents=prompt
+        )
+        log_model_version(model_name, response, "main.vertex_generate")
         
         if response and response.text:
             content = _extract_json_from_response(response.text)
@@ -1231,25 +1223,13 @@ Generate a detailed, engaging episode description (aim for 2500-3500 characters 
     try:
         structured_logger.info("Generating topic-based research content with Vertex AI Gemini",
                               topic=request.topic)
-        # Try Gemini 3.0 first, fallback to 2.5 if not available
-        model_name = 'models/gemini-3.0-flash'
-        try:
-            response = vertex_ai_model.models.generate_content(
-                model=model_name,
-                contents=prompt
-            )
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "does not exist" in error_msg:
-                structured_logger.info("Gemini 3.0 not available, falling back to 2.5",
-                                      topic=request.topic)
-                model_name = 'models/gemini-2.5-flash'
-                response = vertex_ai_model.models.generate_content(
-                    model=model_name,
-                    contents=prompt
-                )
-            else:
-                raise
+        # One model for every Gemini call (gemini_model.py, #274); no fallback model
+        model_name = f'models/{GEMINI_MODEL}'
+        response = vertex_ai_model.models.generate_content(
+            model=model_name,
+            contents=prompt
+        )
+        log_model_version(model_name, response, "main.vertex_generate")
         
         if response and response.text:
             content = _extract_json_from_response(response.text)
@@ -1953,21 +1933,23 @@ Please provide:
 
 Format your response as JSON with keys: key_findings (array), summary (string), entities (object with arrays for genes, proteins, equations, methods, organisms)"""
 
-        # Use available AI model (updated to gemini-2.5-flash - gemini-2.0 deprecated June 1, 2026)
-        model_used = "gemini-2.5-flash"
+        # One model for every Gemini call (gemini_model.py, #274)
+        model_used = GEMINI_MODEL
         response_text = ""
         
         if vertex_ai_model:
             response = vertex_ai_model.models.generate_content(
-                model='models/gemini-2.5-flash',
+                model=f'models/{GEMINI_MODEL}',
                 contents=prompt
             )
+            log_model_version(GEMINI_MODEL, response, "main.preprocess")
             response_text = response.text
         elif get_google_api_key():
             import google.generativeai as genai
             genai.configure(api_key=get_google_api_key())
-            model = genai.GenerativeModel('gemini-2.5-flash')
+            model = genai.GenerativeModel(GEMINI_MODEL)
             response = model.generate_content(prompt)
+            log_model_version(GEMINI_MODEL, response, "main.preprocess")
             response_text = response.text
         else:
             raise Exception("No AI model available for preprocessing")

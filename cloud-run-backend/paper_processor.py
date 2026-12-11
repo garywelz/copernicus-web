@@ -96,12 +96,9 @@ async def analyze_paper_with_gemini(paper: ResearchPaper, options: AnalyzeOption
     
     # Configure Gemini
     genai.configure(api_key=api_key)
-    # Use stable 2.5 models - gemini-1.5-flash may not be available
-    try:
-        model = genai.GenerativeModel('gemini-2.5-flash')
-    except Exception:
-        # Fallback to gemini-2.5-pro if flash not available
-        model = genai.GenerativeModel('gemini-2.5-pro')
+    # One model for every Gemini call (gemini_model.py, #274); no fallback model
+    from gemini_model import GEMINI_MODEL
+    model = genai.GenerativeModel(GEMINI_MODEL)
     
     # Create comprehensive analysis prompt
     prompt = f"""
@@ -137,6 +134,8 @@ Rules:
         print(f"🔄 Analyzing paper with Google Gemini: {paper.title[:50]}...")
         
         response = model.generate_content(prompt)
+        from gemini_model import log_model_version
+        log_model_version(GEMINI_MODEL, response, "paper_processor")
         
         if not response.text:
             raise Exception("Empty response from Gemini")
