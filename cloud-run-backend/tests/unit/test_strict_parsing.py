@@ -468,3 +468,61 @@ def test_one_malformed_curated_verdict_fails_the_whole_answer(bad, why):
     twice = {"n": 1, "verdict": "supported", "credited_person": None, "person_words_belong_to_someone_else": False, "reason": ""}
     with pytest.raises(ca.AttributionCheckUnavailable, match="judged twice"):
         ca.parse_verdicts(json.dumps({"verdicts": [twice, twice]}))
+
+
+# ---------------------------------------------------------------- duplicate keys (Codex review 6301662212)
+def _with_duplicates(good):
+    """(top-level duplicate, nested duplicate) versions of a valid reply. json.loads alone would keep the last value of each silently."""
+    if isinstance(good, dict):
+        first = next(iter(good))
+        body = json.dumps(good)
+        top = "{" + json.dumps(first) + ": " + json.dumps(good[first]) + ", " + body[1:]
+        nested = body[:-1] + ', "extra": {"a": 1, "a": 2}}'
+    else:
+        top = '{"a": 1, "a": 2}'
+        nested = json.dumps(good)[:-1] + ', {"a": 1, "a": 2}]'
+    return top, nested
+
+
+@pytest.mark.parametrize("which", range(14))
+@pytest.mark.parametrize("level", ["top", "nested"])
+@pytest.mark.parametrize("fence", [False, True])
+def test_a_repeated_key_raises_on_every_decoding_path(which, level, fence):
+    name, parse, good, _ = _fenced_paths()[which]
+    raw = _with_duplicates(good)[0 if level == "top" else 1]
+    if fence:
+        raw = FENCE + "json\n" + raw + "\n" + FENCE
+    with pytest.raises(Exception) as e:
+        parse(raw)
+    assert "repeats the key" in str(e.value), (name, str(e.value))
+
+
+def test_the_decoder_names_the_key_and_the_caller():
+    with pytest.raises(StructuredReplyError) as e:
+        from json_reply import parse_json_reply
+        parse_json_reply('{"a": {"b": [{"c": 1, "c": 2}]}}', caller="the caller")
+    assert str(e.value) == "the caller: the reply repeats the key 'c' in one object"
+
+
+def test_objections_given_twice_is_a_failed_read_never_no_objections():
+    """Codex review 6301662212: a malformed list overwritten by an empty one read as a clean read with no objections."""
+    import hostile_referee as hr
+    reply = '{"objections": [null], "objections": []}'
+    with pytest.raises(StructuredReplyError, match="repeats the key 'objections'"):
+        hr.parse(reply, "HOST: hi")
+
+    async def judge(system, user):
+        return reply
+
+    async def clean(system, user):
+        return json.dumps({"objections": []})
+
+    async def no_sleep(s):
+        return None
+    original = hr.prompt
+    try:
+        hr.prompt = lambda run, script: "PROMPT"
+        res = _run(hr.referee(MagicMock(), "HOST: hi", calls={"m1": judge, "m2": clean}, retries=1, sleep=no_sleep))
+    finally:
+        hr.prompt = original
+    assert "repeats the key 'objections'" in res.errors["m1"] and res.valid_judges == ["m2"] and res.hold

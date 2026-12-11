@@ -1,6 +1,6 @@
 """Decode the structured part of a model's reply, strictly (copernicus-web #274, Codex review 6301014915).
 
-A reply is decoded as exactly one JSON value. The only change made to the text is removing one Markdown code fence around the whole reply
+A reply is decoded as exactly one JSON value, and a key repeated in any one object is an error. The only change made to the text is removing one Markdown code fence around the whole reply
 (```json ... ```). Nothing is repaired or salvaged: no object is cut out of surrounding prose, no backslash is re-escaped, no truncated
 text is closed, no missing field is filled in. Malformed, truncated or incomplete output raises StructuredReplyError, naming the caller.
 The Gemini calls that expect JSON ask for it in JSON mode (responseMimeType application/json), so a well-formed reply needs no repair.
@@ -21,6 +21,23 @@ class StructuredReplyError(ValueError):
     """A model reply that is not the structured value its caller needs: not JSON, cut off, the wrong type, or missing a field."""
 
 
+class _DuplicateKey(ValueError):
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
+def _no_duplicate_keys(pairs):
+    """object_pairs_hook for json.loads: a key repeated in one object, at any nesting level, is an error. json.loads would otherwise keep
+    the last value silently, so {"objections": [<malformed>], "objections": []} would read as "no objections" (Codex review 6301662212)."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _DuplicateKey(key)
+        out[key] = value
+    return out
+
+
 _JSON_NAMES = {dict: "a JSON object", list: "a JSON array", str: "a string", int: "a number", float: "a number", bool: "true or false",
                type(None): "null"}
 
@@ -39,7 +56,9 @@ def parse_json_reply(text: str, caller: str = "model reply", expect: Optional[Ty
     if not t:
         raise StructuredReplyError(f"{caller}: the reply is empty")
     try:
-        data = json.loads(t)
+        data = json.loads(t, object_pairs_hook=_no_duplicate_keys)
+    except _DuplicateKey as e:
+        raise StructuredReplyError(f"{caller}: the reply repeats the key {e.key[:60]!r} in one object")
     except json.JSONDecodeError as e:
         raise StructuredReplyError(f"{caller}: the reply is not valid JSON ({e.msg} at line {e.lineno} column {e.colno})")
     if required is not None and expect is None:
