@@ -56,9 +56,10 @@ def is_gemini_2(model: str) -> bool:
     return model.split("/")[-1].startswith("gemini-2.")
 
 
-def thinking_config(model: str, budget_for_2x: int) -> Dict[str, Any]:
-    """The REST thinkingConfig for ``model``: the given budget on a 2.x model, else the pinned thinking level."""
-    return {"thinkingBudget": budget_for_2x} if is_gemini_2(model) else {"thinkingLevel": GEMINI_THINKING_LEVEL}
+def thinking_config(model: str, budget_for_2x: int, level: Optional[str] = None) -> Dict[str, Any]:
+    """The REST thinkingConfig for ``model``: the given budget on a 2.x model, else a thinking level. The level is the pinned
+    GEMINI_THINKING_LEVEL ("low") unless the caller names one explicitly (only the referee's Gemini judge does: "medium")."""
+    return {"thinkingBudget": budget_for_2x} if is_gemini_2(model) else {"thinkingLevel": level or GEMINI_THINKING_LEVEL}
 
 
 # ---------------------------------------------------------------- the reply
@@ -127,9 +128,12 @@ def log_model_version(requested: str, reply: Any, caller: str) -> Optional[str]:
 
 # ---------------------------------------------------------------- REST (the Developer API)
 def generation_config(model: str, max_output_tokens: int, *, temperature: Optional[float] = None, top_p: Optional[float] = None,
-                      json_mode: bool = False, schema: Optional[Dict[str, Any]] = None, thinking_budget_2x: int = 0) -> Dict[str, Any]:
-    """An explicit REST generationConfig: output limit and thinking always set; temperature, topP and JSON mode when given."""
-    gc: Dict[str, Any] = {"maxOutputTokens": int(max_output_tokens), "thinkingConfig": thinking_config(model, thinking_budget_2x)}
+                      json_mode: bool = False, schema: Optional[Dict[str, Any]] = None, thinking_budget_2x: int = 0,
+                      thinking_level: Optional[str] = None) -> Dict[str, Any]:
+    """An explicit REST generationConfig: output limit and thinking always set; temperature, topP and JSON mode when given. ``thinking_level``
+    overrides the pinned level on a 3.x model (the referee's Gemini judge only)."""
+    gc: Dict[str, Any] = {"maxOutputTokens": int(max_output_tokens),
+                          "thinkingConfig": thinking_config(model, thinking_budget_2x, thinking_level)}
     if temperature is not None:
         gc["temperature"] = temperature
     if top_p is not None:
