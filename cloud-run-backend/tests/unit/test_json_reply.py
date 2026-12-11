@@ -39,8 +39,8 @@ def test_the_analysis_callers_use_it_and_thinking_is_off_or_low():
     import enhanced_research_service as ers
     import paper_processor
     assert "parse_json_reply(response)" in inspect.getsource(ers.EnhancedResearchService._analyze_single_paper)
-    assert "parse_json_reply(response.text)" in inspect.getsource(paper_processor.analyze_paper_with_gemini)
-    assert "thinking_config(GEMINI_MODEL, 0)" in inspect.getsource(ers.EnhancedResearchService._call_google_ai)   # off on 2.x, low on 3.x
+    assert "parse_json_reply(response_text)" in inspect.getsource(paper_processor.analyze_paper_with_gemini)
+    assert "thinking_budget_2x=0" in inspect.getsource(ers.EnhancedResearchService._call_google_ai)   # off on 2.x, low on 3.x (gemini_model)
 
 
 BS = chr(92)
@@ -92,7 +92,7 @@ def test_a_truncated_array_still_raises():
         parse_json_reply(FENCE + 'json\n[["Paper 3 performs amplitude')
 
 
-def test_connection_analysis_reads_a_fenced_array_and_asks_for_2500_tokens():
+def test_connection_analysis_reads_a_fenced_array_and_asks_for_8192_tokens():
     import asyncio
     import enhanced_research_service as ers
     from types import SimpleNamespace as NS
@@ -109,4 +109,4 @@ def test_connection_analysis_reads_a_fenced_array_and_asks_for_2500_tokens():
         got = loop.run_until_complete(svc._find_paper_connections(analyses))
     finally:
         loop.close()
-    assert got == [["Paper 1 links to Paper 2"], ["a bare string"]] and seen["max"] == 2500
+    assert got == [["Paper 1 links to Paper 2"], ["a bare string"]] and seen["max"] == 8192   # 2500 before #274

@@ -32,17 +32,19 @@ def test_the_request_is_deterministic_json_with_thinking_low_and_room_for_it():
     assert cfg == {"temperature": 0, "maxOutputTokens": 12288, "responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "low"}}
 
 
-def test_a_2x_model_still_gets_thinking_off_and_the_old_limit():
+def test_a_2x_model_gets_thinking_off_and_the_same_explicit_limit():
     cfg = nw.check_request("SYS", "USER", "gemini-2.5-flash")["generationConfig"]
-    assert cfg["thinkingConfig"] == {"thinkingBudget": 0} and cfg["maxOutputTokens"] == 8192
+    assert cfg["thinkingConfig"] == {"thinkingBudget": 0} and cfg["maxOutputTokens"] == nw.CHECK_MAX_OUTPUT_TOKENS == 12288
 
 
 def test_reply_text_and_the_replies_that_are_errors():
     ok = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"mentions": []}'}]}}]}
     assert nw.check_reply_text(ok) == '{"mentions": []}'
-    assert nw.check_reply_text({"candidates": [{"content": {"parts": [{"text": "a"}, {"text": "b", "thought": True}, {"text": "c"}]}}]}) == "ac"
+    assert nw.check_reply_text({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "a"}, {"text": "b", "thought": True}, {"text": "c"}]}}]}) == "ac"
+    # #274: no finish reason, or STOP with no text, is an error too (gemini_model.reply_text)
     for bad in ({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": '{"men'}]}}]}, {"candidates": []}, {},
-                {"candidates": [{"finishReason": "SAFETY"}]}):
+                {"candidates": [{"finishReason": "SAFETY"}]}, {"candidates": [{"content": {"parts": [{"text": "a"}]}}]},
+                {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": ""}]}}]}):
         with pytest.raises(RuntimeError):
             nw.check_reply_text(bad)
 

@@ -19,15 +19,13 @@ from __future__ import annotations
 import json
 from typing import Any, Dict
 
-import requests
-
-from gemini_model import GEMINI_MODEL, log_model_version, thinking_config
+from gemini_model import GEMINI_MODEL, GeminiReplyError, log_model_version, reply_text, rest_payload, rest_request
 
 GENERATOR_MODEL = GEMINI_MODEL   # gemini_model.py; the old 2.5-pro fallback is gone (#274)
 TEMPERATURE = 0.8
 TOP_P = 0.95
 MAX_OUTPUT_TOKENS = 16384
-THINKING_BUDGET = 4096
+THINKING_BUDGET = 4096           # 2.x models only; a 3.x model gets the pinned thinking level (gemini_model.thinking_config)
 REQUIRED_KEYS = ("title", "script", "description", "keywords")
 SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
@@ -41,62 +39,49 @@ SCHEMA: Dict[str, Any] = {
 }
 
 
-class ModelReplyError(Exception):
+class ModelReplyError(GeminiReplyError):
     """The model did not give a usable reply (HTTP error, blocked, cut off, not JSON, a field missing)."""
 
 
 def generation_config(model: str = GENERATOR_MODEL) -> Dict[str, Any]:
-    return {
-        "temperature": TEMPERATURE,
-        "topP": TOP_P,
-        "maxOutputTokens": MAX_OUTPUT_TOKENS,
-        "responseMimeType": "application/json",
-        "responseSchema": SCHEMA,
-        "thinkingConfig": thinking_config(model, THINKING_BUDGET),
-    }
+    return build_request("", model)["generationConfig"]
 
 
 def build_request(prompt: str, model: str = GENERATOR_MODEL) -> Dict[str, Any]:
-    return {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config(model)}
+    return rest_request(prompt, model, MAX_OUTPUT_TOKENS, temperature=TEMPERATURE, top_p=TOP_P, schema=SCHEMA, thinking_budget_2x=THINKING_BUDGET)
 
 
 def parse_reply(payload: Dict[str, Any]) -> str:
-    """The JSON text of a successful reply, or ModelReplyError."""
-    cands = payload.get("candidates") or []
-    if not cands:
-        raise ModelReplyError("no candidate in the reply" + (f" (blocked: {payload['promptFeedback']})" if payload.get("promptFeedback") else ""))
-    cand = cands[0]
-    finish = cand.get("finishReason")
-    if finish not in (None, "STOP"):
-        raise ModelReplyError(f"the reply ended with {finish}, not STOP")
-    parts = ((cand.get("content") or {}).get("parts")) or []
-    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-    if not text.strip():
-        raise ModelReplyError("the reply has no text")
+    """The JSON text of a successful reply, or ModelReplyError. The finish reason and the text are checked by gemini_model.reply_text, as
+    for every Gemini call; then the reply must be a JSON object with every required field."""
+    try:
+        text = reply_text(payload)
+    except GeminiReplyError as e:
+        raise ModelReplyError(str(e))
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ModelReplyError(f"the reply is not valid JSON: {e}")
+    check_fields(data)
+    return text
+
+
+def check_fields(data: Any) -> Dict[str, Any]:
+    """A generated episode must be a JSON object with a non-empty title, script and description, and keywords; else ModelReplyError.
+    No field is filled in for the model (#274)."""
     if not isinstance(data, dict):
         raise ModelReplyError("the reply is not a JSON object")
     missing = [k for k in ("title", "script", "description") if not str(data.get(k) or "").strip()] + [k for k in ("keywords",) if k not in data]
     if missing:
         raise ModelReplyError("the reply lacks " + ", ".join(missing))
-    return text
+    return data
 
 
-def generate_json_reply(prompt: str, api_key: str, model: str = GENERATOR_MODEL, timeout: int = 300, post=requests.post) -> str:
+def generate_json_reply(prompt: str, api_key: str, model: str = GENERATOR_MODEL, timeout: int = 300, post=None) -> str:
     """One generateContent call (blocking). Returns the reply's JSON text or raises ModelReplyError."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        r = post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=build_request(prompt, model), timeout=timeout)
-    except requests.RequestException as e:
-        raise ModelReplyError(f"{type(e).__name__}: {e}")
-    if r.status_code != 200:
-        raise ModelReplyError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-    try:
-        payload = r.json()
-    except ValueError:
-        raise ModelReplyError("the reply is not JSON")
+        payload = rest_payload(build_request(prompt, model), api_key, model, timeout=timeout, post=post)
+    except GeminiReplyError as e:
+        raise ModelReplyError(str(e))
     log_model_version(model, payload, "gemini_generate")
     return parse_reply(payload)

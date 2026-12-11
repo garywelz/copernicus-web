@@ -31,7 +31,9 @@ from xml.etree.ElementTree import Element, SubElement
 
 # Import structured logger from utils
 from utils.logging import structured_logger
-from gemini_model import GEMINI_MODEL, log_model_version
+from gemini_model import GEMINI_MODEL, generate_rest, generate_vertex, vertex_client
+LEGACY_SCRIPT_MAX_OUTPUT_TOKENS = 16384   # the old script paths: explicit limit and thinking, as gemini_generate sets them (#274)
+PREPROCESS_MAX_OUTPUT_TOKENS = 4096
 
 # Import services
 from services.rss_service import rss_service
@@ -350,7 +352,8 @@ def initialize_vertex_ai():
 
         # Credentials should be picked up automatically by the library from the environment.
         # The gcloud auth application-default login or service account on Cloud Run handles this.
-        client = google_genai_client.Client(vertexai=True, project=GCP_PROJECT_ID, location=VERTEX_AI_REGION)
+        # Location: gemini_model.GEMINI_VERTEX_LOCATION ("global"); Gemini 3.8 Flash is not offered in us-central1 (#274, unverified)
+        client = vertex_client()
         
         # Test connection by listing a model
         models = client.models.list()
@@ -358,9 +361,9 @@ def initialize_vertex_ai():
         return client
         
     except Exception as e:
-        structured_logger.warning("Failed to initialize google-genai Vertex AI client, falling back to Google AI API",
-                                 error=str(e))
-        return None
+        # No fallback (#274): with Vertex switched on, a client that cannot start is an error, not a quiet switch to the Developer API.
+        structured_logger.error("Failed to initialize google-genai Vertex AI client while Vertex is enabled", error_type=type(e).__name__)
+        raise
 
 def load_all_api_keys_from_secret_manager():
     """Load ALL API keys from Secret Manager on startup"""
@@ -503,21 +506,10 @@ async def generate_research_driven_content(request: PodcastRequest) -> dict:
     structured_logger.info("Using research-driven content generation with proper methodology",
                           topic=request.topic)
     
-    # Try Vertex AI first, then fall back to Google AI API
+    # Vertex if it is configured (it is off in production), else the Google AI API. A Vertex failure raises: no fallback (#274).
     if vertex_ai_model:
         structured_logger.info("Using Vertex AI Gemini for content generation")
-        try:
-            return await generate_content_vertex_ai(request)
-        except Exception as e:
-            structured_logger.warning("Vertex AI failed, falling back to Google AI API",
-                                     error=str(e),
-                                     topic=request.topic)
-            google_key = get_google_api_key()
-            if not google_key:
-                structured_logger.error("No Google AI API key available",
-                                       topic=request.topic)
-                raise ValueError("Both Vertex AI and Google AI API are unavailable.")
-            return await generate_content_google_api(request, google_key)
+        return await generate_content_vertex_ai(request)
     else:
         structured_logger.info("Using Google AI API for research-driven content")
         google_key = get_google_api_key()
@@ -647,9 +639,7 @@ async def generate_content_google_api(request: PodcastRequest, google_key: str) 
 
 async def generate_podcast_from_analysis(paper: ResearchPaper, analysis: PaperAnalysis, request: PodcastRequest, api_key: str) -> dict:
     """Generate character-driven podcast content from research paper analysis"""
-    # Use google.generativeai directly for Google AI API (not the unified client)
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
+    # The Developer API through gemini_model.generate_rest (#274)
     
     # Get Copernicus character configuration
     character = get_copernicus_character()
@@ -776,40 +766,11 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
     try:
         structured_logger.info("Generating podcast script from research analysis",
                               paper_title=paper.title[:50] if paper and paper.title else None)
-        # Use Google AI API format (without models/ prefix) with fallback chain
-        # One model for every Gemini call (gemini_model.py, #274); no fallback model
-        fallback_models = [GEMINI_MODEL]
-        response_obj = None
-        model_name = None
-        last_error = None
-        
-        for model in fallback_models:
-            try:
-                structured_logger.info("Trying Google AI API model", model=model, paper_title=paper.title[:50] if paper and paper.title else None)
-                model_name = model
-                # Use google.generativeai.GenerativeModel (not client.models.generate_content)
-                generative_model = genai.GenerativeModel(model)
-                response_obj = generative_model.generate_content(prompt)
-                log_model_version(model, response_obj, "main.legacy_generate")
-                structured_logger.info("Google AI API successful", model=model, paper_title=paper.title[:50] if paper and paper.title else None)
-                break
-            except Exception as e:
-                last_error = e
-                error_msg = str(e).lower()
-                structured_logger.warning("Google AI API model failed, trying next",
-                                        model=model,
-                                        error=str(e),
-                                        paper_title=paper.title[:50] if paper and paper.title else None)
-                if "not found" in error_msg or "does not exist" in error_msg or "404" in error_msg:
-                    continue  # Try next model
-                else:
-                    raise  # Re-raise if it's not a "model not found" error
-        
-        if not response_obj:
-            raise last_error or Exception("All Google AI API models failed")
-        
-        # Extract text from response (google.generativeai returns response with .text attribute)
-        response_text = response_obj.text if hasattr(response_obj, 'text') else str(response_obj)
+        # One model, explicit settings (output limit, thinking), reply checked (gemini_model.generate_rest, #274).
+        # A failed, cut-off or empty reply raises GeminiReplyError; there is no fallback model.
+        model_name = GEMINI_MODEL
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.paper_podcast",
+                                                max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
             content = _extract_json_from_response(response_text)
             structured_logger.info("Research-driven podcast content generated successfully",
@@ -827,9 +788,7 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
 
 async def generate_topic_research_content(request: PodcastRequest, api_key: str) -> dict:
     """Generate character-driven research content for a topic without specific paper"""
-    # Use google.generativeai directly for Google AI API (not the unified client)
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
+    # The Developer API through gemini_model.generate_rest (#274)
     
     # Get Copernicus character configuration
     character = get_copernicus_character()
@@ -937,40 +896,11 @@ After generating the main content, create a detailed description following this 
     try:
         structured_logger.info("Generating topic-based research content with Gemini",
                               topic=request.topic)
-        # Use Google AI API format (without models/ prefix) with fallback chain
-        # One model for every Gemini call (gemini_model.py, #274); no fallback model
-        fallback_models = [GEMINI_MODEL]
-        response_obj = None
-        model_name = None
-        last_error = None
-        
-        for model in fallback_models:
-            try:
-                structured_logger.info("Trying Google AI API model", model=model, topic=request.topic)
-                model_name = model
-                # Use google.generativeai.GenerativeModel (not client.models.generate_content)
-                generative_model = genai.GenerativeModel(model)
-                response_obj = generative_model.generate_content(prompt)
-                log_model_version(model, response_obj, "main.legacy_generate")
-                structured_logger.info("Google AI API successful", model=model, topic=request.topic)
-                break
-            except Exception as e:
-                last_error = e
-                error_msg = str(e).lower()
-                structured_logger.warning("Google AI API model failed, trying next",
-                                        model=model,
-                                        error=str(e),
-                                        topic=request.topic)
-                if "not found" in error_msg or "does not exist" in error_msg or "404" in error_msg:
-                    continue  # Try next model
-                else:
-                    raise  # Re-raise if it's not a "model not found" error
-        
-        if not response_obj:
-            raise last_error or Exception("All Google AI API models failed")
-        
-        # Extract text from response (google.generativeai returns response with .text attribute)
-        response_text = response_obj.text if hasattr(response_obj, 'text') else str(response_obj)
+        # One model, explicit settings (output limit, thinking), reply checked (gemini_model.generate_rest, #274).
+        # A failed, cut-off or empty reply raises GeminiReplyError; there is no fallback model.
+        model_name = GEMINI_MODEL
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.topic_research",
+                                                max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
             content = _extract_json_from_response(response_text)
             
@@ -1107,16 +1037,13 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
     try:
         structured_logger.info("Generating podcast script from research analysis using Vertex AI",
                               paper_title=paper.title[:50] if paper and paper.title else None)
-        # One model for every Gemini call (gemini_model.py, #274); no fallback model
-        model_name = f'models/{GEMINI_MODEL}'
-        response = vertex_ai_model.models.generate_content(
-            model=model_name,
-            contents=prompt
-        )
-        log_model_version(model_name, response, "main.vertex_generate")
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model.generate_vertex, #274)
+        model_name = GEMINI_MODEL
+        response_text = generate_vertex(vertex_ai_model, prompt, caller="main.vertex_generate", max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS,
+                                        temperature=0.8, top_p=0.95)
         
-        if response and response.text:
-            content = _extract_json_from_response(response.text)
+        if response_text:
+            content = _extract_json_from_response(response_text)
             structured_logger.info("Vertex AI research-driven podcast content generated successfully",
                                   model=model_name)
             return content
@@ -1223,16 +1150,13 @@ Generate a detailed, engaging episode description (aim for 2500-3500 characters 
     try:
         structured_logger.info("Generating topic-based research content with Vertex AI Gemini",
                               topic=request.topic)
-        # One model for every Gemini call (gemini_model.py, #274); no fallback model
-        model_name = f'models/{GEMINI_MODEL}'
-        response = vertex_ai_model.models.generate_content(
-            model=model_name,
-            contents=prompt
-        )
-        log_model_version(model_name, response, "main.vertex_generate")
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model.generate_vertex, #274)
+        model_name = GEMINI_MODEL
+        response_text = generate_vertex(vertex_ai_model, prompt, caller="main.vertex_generate", max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS,
+                                        temperature=0.8, top_p=0.95)
         
-        if response and response.text:
-            content = _extract_json_from_response(response.text)
+        if response_text:
+            content = _extract_json_from_response(response_text)
             
             # Apply content fixes
             if 'script' in content:
@@ -1933,58 +1857,37 @@ Please provide:
 
 Format your response as JSON with keys: key_findings (array), summary (string), entities (object with arrays for genes, proteins, equations, methods, organisms)"""
 
-        # One model for every Gemini call (gemini_model.py, #274)
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model, #274)
         model_used = GEMINI_MODEL
-        response_text = ""
-        
         if vertex_ai_model:
-            response = vertex_ai_model.models.generate_content(
-                model=f'models/{GEMINI_MODEL}',
-                contents=prompt
-            )
-            log_model_version(GEMINI_MODEL, response, "main.preprocess")
-            response_text = response.text
+            response_text = generate_vertex(vertex_ai_model, prompt, caller="main.preprocess", max_output_tokens=PREPROCESS_MAX_OUTPUT_TOKENS,
+                                            temperature=0.2, json_mode=True)
         elif get_google_api_key():
-            import google.generativeai as genai
-            genai.configure(api_key=get_google_api_key())
-            model = genai.GenerativeModel(GEMINI_MODEL)
-            response = model.generate_content(prompt)
-            log_model_version(GEMINI_MODEL, response, "main.preprocess")
-            response_text = response.text
+            response_text = await asyncio.to_thread(generate_rest, prompt, get_google_api_key(), caller="main.preprocess",
+                                                    max_output_tokens=PREPROCESS_MAX_OUTPUT_TOKENS, temperature=0.2, json_mode=True)
         else:
             raise Exception("No AI model available for preprocessing")
-        
-        # Parse JSON response
-        # Clean the response to extract JSON
+
+        # The reply must be a JSON object; anything else fails the preprocessing (no summary made from raw text)
         json_start = response_text.find('{')
         json_end = response_text.rfind('}') + 1
-        if json_start != -1 and json_end > json_start:
-            json_str = response_text[json_start:json_end]
-            parsed_data = json.loads(json_str)
-            
-            return ResearchPaperPreprocessing(
-                key_findings=parsed_data.get('key_findings', []),
-                llm_summary=parsed_data.get('summary', ''),
-                entities_extracted=parsed_data.get('entities', {}),
-                processed_by_model=model_used,
-                processed_at=datetime.utcnow().isoformat()
-            )
-        else:
-            # Fallback if JSON parsing fails
-            return ResearchPaperPreprocessing(
-                key_findings=[],
-                llm_summary=response_text[:500],  # First 500 chars
-                entities_extracted={},
-                processed_by_model=model_used,
-                processed_at=datetime.utcnow().isoformat()
-            )
-            
+        if json_start == -1 or json_end <= json_start:
+            raise ValueError("the preprocessing reply is not a JSON object")
+        parsed_data = json.loads(response_text[json_start:json_end])
+        return ResearchPaperPreprocessing(
+            key_findings=parsed_data.get('key_findings', []),
+            llm_summary=parsed_data.get('summary', ''),
+            entities_extracted=parsed_data.get('entities', {}),
+            processed_by_model=model_used,
+            processed_at=datetime.utcnow().isoformat()
+        )
+
     except Exception as e:
         structured_logger.error("Error preprocessing paper",
                                paper_title=paper.title if paper else None,
-                               error=str(e))
-        # Return empty preprocessing rather than failing
-        return ResearchPaperPreprocessing()
+                               error_type=type(e).__name__)
+        # Fails visibly (#274): an empty preprocessing record looked like a processed paper
+        raise
 
 # --- GLMP API Endpoints ---
 

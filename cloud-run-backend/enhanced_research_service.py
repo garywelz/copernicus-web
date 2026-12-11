@@ -168,7 +168,7 @@ class EnhancedResearchService:
         last_error = None
         for attempt in (1, 2):
             try:
-                response = await self._call_google_ai(prompt, max_tokens=3000)
+                response = await self._call_google_ai(prompt, max_tokens=8192)
                 analysis_data = parse_json_reply(response)
                 return self._validate_paper_analysis(analysis_data)
             except Exception as e:
@@ -193,7 +193,7 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=2500)  # 1000 cut the reply off mid-sentence (2026-10-13)
+            response = await self._call_google_ai(prompt, max_tokens=8192)  # 1000 cut the reply off mid-sentence (2026-10-13); 2500 before #274
             connections = parse_json_reply(response)
             if not isinstance(connections, list):
                 return [[] for _ in analyses]
@@ -255,7 +255,7 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=1200)
+            response = await self._call_google_ai(prompt, max_tokens=4096)
             themes_data = parse_json_reply(response)
             
             themes = []
@@ -272,8 +272,9 @@ class EnhancedResearchService:
             
             return themes
         except Exception as e:
-            print(f"❌ Theme extraction error: {e}")
-            return self._create_fallback_themes(topic)
+            # No placeholder themes (#274): a failed or unusable model reply fails the script, it is not written around.
+            print(f"❌ Theme extraction error: {type(e).__name__}")
+            raise
 
     async def _generate_theme_dialogue(
         self,
@@ -294,11 +295,12 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=1000)
+            response = await self._call_google_ai(prompt, max_tokens=4096)
             return response.strip()
         except Exception as e:
-            print(f"❌ Dialogue generation error: {e}")
-            return f"HOST: Let's explore {theme.theme}.\nEXPERT: This is a fascinating area of research with significant implications."
+            # No placeholder dialogue (#274): a failed or unusable model reply fails the script, it is not written around.
+            print(f"❌ Dialogue generation error: {type(e).__name__}")
+            raise
 
     async def _assemble_podcast_script(
         self,
@@ -442,39 +444,14 @@ Until next time, keep questioning, keep exploring, and keep pushing the boundari
         
         return hashtags[:10]  # Limit to 10 hashtags
 
-    async def _call_google_ai(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Call Google AI API with structured prompts"""
-        from gemini_model import GEMINI_MODEL, log_model_version, output_limit, thinking_config
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
-        
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": self.google_api_key
-        }
-        
-        data = {
-            "contents": [{
-                "parts": [{"text": prompt}]
-            }],
-            "generationConfig": {
-                # Hidden reasoning counts against maxOutputTokens; with it on, a 1500-token limit cut the JSON off mid-string
-                # (2.5 Flash, 2026-10-12). A 2.x model gets thinking off; a 3.x model cannot switch it off, so it gets the low level
-                # and THINKING_HEADROOM more output tokens on top of what the caller asked for (#274).
-                "maxOutputTokens": output_limit(GEMINI_MODEL, max_tokens),
-                "temperature": 0.7,
-                "thinkingConfig": thinking_config(GEMINI_MODEL, 0)
-            }
-        }
-        
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers, json=data) as response:
-                if response.status == 200:
-                    result = await response.json()
-                    log_model_version(GEMINI_MODEL, result, "research_analysis")
-                    parts = result["candidates"][0]["content"]["parts"]
-                    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
-                else:
-                    raise Exception(f"Google AI API error: {response.status}")
+    async def _call_google_ai(self, prompt: str, max_tokens: int = 4096) -> str:
+        """One Gemini call (gemini_model.generate_rest): GEMINI_MODEL, temperature 0.7, the caller's explicit output limit, thinking off on a
+        2.x model and low on a 3.x model. A reply that is cut off, blocked or empty raises GeminiReplyError; nothing partial is returned.
+        (Hidden reasoning counts against maxOutputTokens: on 2.5 Flash, with thinking on, a 1500-token limit cut the JSON off mid-string,
+        2026-10-12.)"""
+        from gemini_model import generate_rest
+        return await asyncio.to_thread(generate_rest, prompt, self.google_api_key, caller="research_analysis", max_output_tokens=max_tokens,
+                                       temperature=0.7, thinking_budget_2x=0)
 
     def _validate_paper_analysis(self, analysis_data: dict) -> PaperAnalysis:
         """Validate and create PaperAnalysis object"""

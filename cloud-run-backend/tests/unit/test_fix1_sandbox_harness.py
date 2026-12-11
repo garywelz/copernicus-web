@@ -129,6 +129,7 @@ def test_ledger_prices_guards_and_records(tmp_path):
     h = _harness_module()
     led = h.Ledger(str(tmp_path / "l.jsonl"), ceiling=0.01)
     assert led.price("models/gemini-2.5-flash") == (0.30, 2.50) and led.price("something-new") == (1.25, 10.00)
+    assert led.price("gemini-3.8-flash") == (0.75, 3.75)
     led.guard("gemini-2.5-flash", 1000, 1000)  # about $0.0028: allowed
     led.record("gemini-2.5-flash", 1000, 2000, "t")
     assert abs(led.spent() - (1000 * 0.30 + 2000 * 2.50) / 1e6) < 1e-9
@@ -136,38 +137,29 @@ def test_ledger_prices_guards_and_records(tmp_path):
         led.guard("gemini-2.5-pro", 1000, 4000)  # about $0.04: over the ceiling
 
 
-def test_metering_wraps_the_sdk_call_and_stops_at_the_ceiling(tmp_path, monkeypatch):
+def test_metering_wraps_the_shared_gemini_call_and_stops_at_the_ceiling(tmp_path, monkeypatch):
+    """Since #274 every Developer-API Gemini call goes through gemini_model.rest_payload (requests.post); the harness meters it there, so
+    the sandbox runs the deployed request, not a copy of it."""
     h = _harness_module()
-    import google.generativeai as genai
-    import enhanced_research_service as ers
+    import requests
+    import gemini_model as gm
+    sent = []
 
-    class _Usage:
-        prompt_token_count, candidates_token_count, thoughts_token_count = 100, 50, 25
+    class _R:
+        status_code = 200
 
-    class _Resp:
-        usage_metadata = _Usage()
-        text = "ok"
-    monkeypatch.setattr(genai.GenerativeModel, "generate_content", lambda self, contents, *a, **k: _Resp())
-    monkeypatch.setattr(ers.EnhancedResearchService, "_call_google_ai", ers.EnhancedResearchService._call_google_ai)
+        @staticmethod
+        def json():
+            return {"modelVersion": "gemini-3.8-flash", "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 50, "thoughtsTokenCount": 25},
+                    "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}]}
+    monkeypatch.setattr(requests, "post", lambda url, *a, **k: sent.append(url) or _R())
     led = h.Ledger(str(tmp_path / "l.jsonl"), ceiling=0.05)
     h.install_metering(led, {"tag": "t1"})
-    m = genai.GenerativeModel("gemini-2.5-flash")
-    assert m.generate_content("hello").text == "ok"
-    assert abs(led.spent() - (100 * 0.30 + 75 * 2.50) / 1e6) < 1e-9
+    assert gm.generate_rest("hello", "k", caller="t", max_output_tokens=1000) == "ok"
+    assert len(sent) == 1 and abs(led.spent() - (100 * 0.75 + 75 * 3.75) / 1e6) < 1e-9
     with pytest.raises(h.CeilingReached):
-        m.generate_content("x" * 600000, generation_config=genai.types.GenerationConfig(max_output_tokens=20000))
-
-
-def test_the_harness_copy_of_the_gemini_call_sends_the_same_generation_config_as_production():
-    """The harness replaces EnhancedResearchService._call_google_ai with a metered copy. If the copy drifts from the real call
-    (it once lacked thinkingBudget 0), the sandbox tests a different pipeline than the one deployed."""
-    import inspect
-    import enhanced_research_service as ers
-    from pathlib import Path
-    real = inspect.getsource(ers.EnhancedResearchService._call_google_ai)
-    harness = (Path(__file__).resolve().parents[2] / "scripts" / "fix1_sandbox.py").read_text(encoding="utf-8")
-    for needle in ("thinking_config(GEMINI_MODEL, 0)", '"temperature": 0.7', "{GEMINI_MODEL}:generateContent", "output_limit(GEMINI_MODEL, max_tokens)"):
-        assert needle in real and needle in harness, needle
+        gm.generate_rest("x" * 600000, "k", caller="t", max_output_tokens=20000)
+    assert len(sent) == 1                                     # refused before it was sent
 
 
 def test_papers_that_are_not_about_the_topic_fail_the_episode_before_generation(run_dir):

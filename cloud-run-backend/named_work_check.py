@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
-from gemini_model import GEMINI_MODEL, log_model_version, output_limit, thinking_config
+from gemini_model import GEMINI_MODEL, log_model_version, reply_text, rest_payload, rest_request
 
 LlmCall = Callable[[str, str], Awaitable[str]]  # (system, user) -> JSON text
 
@@ -678,45 +678,32 @@ def feedback_text(result: NamingResult, confirmed_papers: Sequence[Any]) -> str:
         "and the description, and say \"the link is in the description\" only right after naming one of these papers.\n" + extra)
 
 
-CHECK_MAX_OUTPUT_TOKENS = 8192
+CHECK_MAX_OUTPUT_TOKENS = 12288   # explicit for this task (8192 before #274); a reply cut off at the limit raises, it is never used
 CHECK_THINKING_BUDGET = 0     # these calls extract structured text and need no reasoning; with dynamic thinking on, hidden reasoning counts
 #                               against the output limit and a slow call returns an empty or cut-off answer (seen on the paper analyses on
-#                               2026-10-12 and on the naming check on Cloud Run on 2026-10-14: four unreadable answers in a row, 30 s each)
+#                               2026-10-12 and on the naming check on Cloud Run on 2026-10-14: four unreadable answers in a row, 30 s each).
+#                               A 3.x model cannot switch thinking off: it gets the pinned low level (gemini_model.thinking_config).
 
 
 def check_request(system: str, user: str, model: str = GEMINI_MODEL) -> Dict[str, Any]:
-    """A check call's body. A 2.x model gets thinking off (CHECK_THINKING_BUDGET); a 3.x model cannot switch thinking off, so it gets the
-    pinned low level (gemini_model.thinking_config), and the output limit leaves room for it."""
-    return {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"parts": [{"text": user}]}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": output_limit(model, CHECK_MAX_OUTPUT_TOKENS), "responseMimeType": "application/json",
-                                 "thinkingConfig": thinking_config(model, CHECK_THINKING_BUDGET)}}
+    """A check call's body, every setting explicit: temperature 0, JSON out, the output limit, and thinking (off on 2.x, low on 3.x)."""
+    return rest_request(user, model, CHECK_MAX_OUTPUT_TOKENS, system=system, temperature=0, json_mode=True,
+                        thinking_budget_2x=CHECK_THINKING_BUDGET)
 
 
 def check_reply_text(payload: Dict[str, Any]) -> str:
-    """The text of a check call's reply; a call that did not finish with STOP raises (the caller treats it as a model error)."""
-    cands = payload.get("candidates") or []
-    if not cands:
-        raise RuntimeError("no candidate in the reply" + (f" (blocked: {payload['promptFeedback']})" if payload.get("promptFeedback") else ""))
-    finish = cands[0].get("finishReason")
-    if finish not in (None, "STOP"):
-        raise RuntimeError(f"the reply ended with {finish}, not STOP")
-    parts = ((cands[0].get("content") or {}).get("parts")) or []
-    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    """The text of a check call's reply (gemini_model.reply_text): anything but a STOP reply with text raises, and the caller treats it as a
+    model error."""
+    return reply_text(payload)
 
 
 def make_gemini_llm_call(api_key: str, model: str = GEMINI_MODEL, post=None) -> LlmCall:
-    """Production wrapper: the same Google AI key the generator already uses, temperature 0, JSON out, thinking off (REST, because the older
-    SDK cannot set the thinking budget). Used by the naming check, the attribution check and the focused-query writer."""
-    import requests
-    send = post or requests.post
+    """Production wrapper: the same Google AI key the generator already uses, temperature 0, JSON out, thinking off or low (REST). Used by the
+    naming check, the attribution check and the focused-query writer."""
 
     async def call(system: str, user: str) -> str:
         def run() -> str:
-            r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=check_request(system, user, model), timeout=120)
-            if r.status_code != 200:
-                raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            payload = r.json()
+            payload = rest_payload(check_request(system, user, model), api_key, model, timeout=120, post=post)
             log_model_version(model, payload, "check")
             return check_reply_text(payload)
         return await asyncio.to_thread(run)

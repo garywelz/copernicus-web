@@ -732,20 +732,10 @@ class KnowledgeMapService:
         # LLM-based concept extraction
         if use_llm:
             try:
-                from vertexai.generative_models import GenerativeModel
-                import vertexai
-                import os
-                
-                # Initialize Vertex AI
-                project_id = os.getenv("GCP_PROJECT_ID", "regal-scholar-453620-r7")
-                region = os.getenv("GCP_REGION", "us-central1")
-                
-                if not vertexai.is_initialized():
-                    vertexai.init(project=project_id, location=region)
-                
-                # One model for every Gemini call (gemini_model.py, #274)
-                from gemini_model import GEMINI_MODEL, log_model_version
-                model = GenerativeModel(GEMINI_MODEL)
+                # Vertex through google-genai (the vertexai.generative_models SDK is retired): one model, explicit settings, reply
+                # checked (gemini_model.generate_vertex, #274). Location gemini_model.GEMINI_VERTEX_LOCATION.
+                from gemini_model import generate_vertex, vertex_client
+                client = vertex_client()
                 
                 papers_to_extract = papers
                 if max_papers_for_llm:
@@ -771,9 +761,8 @@ Return a JSON list of 3-5 key mathematical concepts, theorems, or methods mentio
 Format: ["concept1", "concept2", "concept3"]
 Only return the JSON array, no other text."""
 
-                        response = model.generate_content(prompt)
-                        log_model_version(GEMINI_MODEL, response, "knowledge_map")
-                        concepts_text = response.text.strip()
+                        concepts_text = generate_vertex(client, prompt, caller="knowledge_map", max_output_tokens=2048,
+                                                        temperature=0.2, json_mode=True).strip()
                         
                         # Parse JSON
                         import json

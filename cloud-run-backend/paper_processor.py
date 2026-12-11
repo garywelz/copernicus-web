@@ -3,6 +3,7 @@ Research Paper Processor for Google Gemini Integration
 Adapted from copernicus_backup/src/services/paperProcessor.ts
 """
 
+import asyncio
 import json
 from json_reply import parse_json_reply
 import time
@@ -10,8 +11,9 @@ import hashlib
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import google.generativeai as genai
 import os
+
+PAPER_ANALYSIS_MAX_OUTPUT_TOKENS = 8192   # explicit for one paper analysis (#274); a reply cut off at the limit raises
 
 # Cache duration in seconds (24 hours)
 CACHE_DURATION = 24 * 60 * 60
@@ -94,11 +96,8 @@ def cleanup_cache() -> None:
 async def analyze_paper_with_gemini(paper: ResearchPaper, options: AnalyzeOptions, api_key: str) -> PaperAnalysis:
     """Analyze research paper using Google Gemini"""
     
-    # Configure Gemini
-    genai.configure(api_key=api_key)
-    # One model for every Gemini call (gemini_model.py, #274); no fallback model
-    from gemini_model import GEMINI_MODEL
-    model = genai.GenerativeModel(GEMINI_MODEL)
+    # One model, explicit settings (output limit, thinking), reply checked: gemini_model.generate_rest (#274). No fallback model.
+    from gemini_model import generate_rest
     
     # Create comprehensive analysis prompt
     prompt = f"""
@@ -133,22 +132,19 @@ Rules:
     try:
         print(f"🔄 Analyzing paper with Google Gemini: {paper.title[:50]}...")
         
-        response = model.generate_content(prompt)
-        from gemini_model import log_model_version
-        log_model_version(GEMINI_MODEL, response, "paper_processor")
-        
-        if not response.text:
-            raise Exception("Empty response from Gemini")
+        # A failed, cut-off, blocked or empty reply raises GeminiReplyError here; nothing partial is parsed
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="paper_processor",
+                                                max_output_tokens=PAPER_ANALYSIS_MAX_OUTPUT_TOKENS, temperature=0.7, json_mode=True)
             
         # Parse JSON response
         parse_failed = False
         try:
-            analysis_data = parse_json_reply(response.text)
+            analysis_data = parse_json_reply(response_text)
         except json.JSONDecodeError:
             parse_failed = True
             # If JSON parsing fails, create structured response from text
             analysis_data = {
-                "summary": response.text[:500],
+                "summary": response_text[:500],
                 "key_findings": ["Analysis generated but not in expected JSON format"],
                 "significance": [],
                 "interdisciplinary_connections": [],

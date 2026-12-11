@@ -246,8 +246,8 @@ def test_the_writer_call_has_temperature_and_room_and_uses_the_check_request_sha
     call = cp.make_writer_llm("k", post=post)
     assert run(call("sys", "user")) == "{\"dialogue\": \"HOST: Hi.\"}"
     gc = seen["body"]["generationConfig"]
-    # gemini-3.8-flash (#274): the section's 8192 tokens plus room for the thinking it cannot switch off
-    assert gc["temperature"] == cp.WRITER_TEMPERATURE and gc["maxOutputTokens"] == cp.WRITER_MAX_OUTPUT_TOKENS + 4096 == 12288
+    # gemini-3.8-flash (#274): an explicit limit for one section, and the thinking level set
+    assert gc["temperature"] == cp.WRITER_TEMPERATURE and gc["maxOutputTokens"] == cp.WRITER_MAX_OUTPUT_TOKENS == 12288
     assert gc["responseMimeType"] == "application/json" and gc["thinkingConfig"] == {"thinkingLevel": "low"}
     assert seen["headers"]["x-goog-api-key"] == "k" and seen["url"].endswith("/models/gemini-3.8-flash:generateContent")
 

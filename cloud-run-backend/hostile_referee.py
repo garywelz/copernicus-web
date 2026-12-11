@@ -245,23 +245,18 @@ def _openai_call(model: str, api_key: str, post=None) -> LlmCall:
 
 
 def _gemini_call(model: str, api_key: str, post=None) -> LlmCall:
-    import requests
-    from gemini_model import log_model_version
-    from named_work_check import check_reply_text
-    send = post or requests.post
+    """The Google judge. Its model is pinned by the roster (ROSTER_B), not by gemini_model.GEMINI_MODEL: the referee's judges are the
+    models the evaluation measured, so a GEMINI_MODEL override must not change them (the one documented exception in
+    tests/unit/test_gemini_model.py). Its settings are explicit, as for every Gemini call: temperature 0, JSON out, an output limit, and
+    thinking at the pinned low level, which is how copernicus-eval runs gemini-3.8-flash (thinkingLevel "low", Gary 2026-12-09)."""
+    from gemini_model import log_model_version, reply_text, rest_payload, rest_request
 
     async def call(system: str, user: str) -> str:
         def go() -> str:
-            # Thinking is left on: this model cannot switch it off, and the output cap bounds it (as in the October evaluation).
-            body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}],
-                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": MAX_OUTPUT_TOKENS * 4}}
-            r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=body, timeout=180)
-            if r.status_code != 200:
-                raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            payload = r.json()
+            body = rest_request(user, model, MAX_OUTPUT_TOKENS * 4, system=system, temperature=0, json_mode=True)
+            payload = rest_payload(body, api_key, model, timeout=180, post=post)
             log_model_version(model, payload, "referee")
-            return check_reply_text(payload)
+            return reply_text(payload)
         return await asyncio.to_thread(go)
     return call
 

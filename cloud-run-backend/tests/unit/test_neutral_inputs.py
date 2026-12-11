@@ -38,15 +38,11 @@ def assert_neutral(text):
 def capture_deep_prompt(monkeypatch, reply):
     seen = {}
 
-    class Model:
-        def __init__(self, name):
-            pass
-
-        def generate_content(self, prompt):
-            seen["prompt"] = prompt
-            return NS(text=reply)
-    monkeypatch.setattr(pp.genai, "GenerativeModel", Model)
-    monkeypatch.setattr(pp.genai, "configure", lambda **k: None)
+    def fake_generate_rest(prompt, api_key, **kw):      # the shared Gemini call (gemini_model.generate_rest, #274)
+        seen["prompt"] = prompt
+        return reply
+    import gemini_model
+    monkeypatch.setattr(gemini_model, "generate_rest", fake_generate_rest)
     paper = pp.ResearchPaper(title="The Network Structure of Mathlib", authors=["A B"], content="", abstract="We present a network analysis.", doi=None)
     opts = pp.AnalyzeOptions(focus_areas=["significance", "implications", "methodology"], significance_analysis=True)
     analysis = run(pp.analyze_paper_with_gemini(paper, opts, "k"))
