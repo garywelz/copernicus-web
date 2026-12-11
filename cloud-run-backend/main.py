@@ -31,6 +31,9 @@ from xml.etree.ElementTree import Element, SubElement
 
 # Import structured logger from utils
 from utils.logging import structured_logger
+from gemini_model import GEMINI_MODEL, generate_rest, generate_vertex, vertex_client
+LEGACY_SCRIPT_MAX_OUTPUT_TOKENS = 16384   # the old script paths: explicit limit and thinking, as gemini_generate sets them (#274)
+PREPROCESS_MAX_OUTPUT_TOKENS = 4096
 
 # Import services
 from services.rss_service import rss_service
@@ -137,118 +140,12 @@ def retry_upload(max_retries=3, delay=2):
         return wrapper
     return decorator
 
-def _extract_json_from_response(text: str) -> dict:
-    """Extracts a JSON object from a string, even if it's embedded in other text."""
-    import re
-    import json
-    
-    # Regex to find a JSON object, potentially wrapped in markdown ```json ... ```
-    json_match = re.search(r'```json\s*(\{.*?\})\s*```|(\{.*?\})', text, re.DOTALL)
-    
-    if not json_match:
-        raise ValueError("No JSON object found in the AI's response.")
-        
-    # The regex has two capturing groups, one for the markdown case, one for the raw case.
-    json_str = json_match.group(1) or json_match.group(2)
-    
-    # Enhanced cleaning function for JSON strings
-    def clean_json_string(s):
-        """Clean JSON string by removing or replacing invalid control characters"""
-        import string
-        
-        # First pass: Remove all control characters except newlines, tabs, and carriage returns
-        cleaned = ""
-        for char in s:
-            if char in string.printable or char in '\n\t\r':
-                cleaned += char
-            else:
-                # Replace control characters with spaces
-                cleaned += ' '
-        
-        # Second pass: Fix common JSON issues
-        # Remove any null bytes
-        cleaned = cleaned.replace('\x00', '')
-        
-        # Fix escaped quotes that might be broken
-        cleaned = re.sub(r'\\"([^"]*?)\\""', r'\\"\1\\"', cleaned)
-        
-        # Remove any trailing commas before closing braces/brackets
-        cleaned = re.sub(r',(\s*[}\]])', r'\1', cleaned)
-        
-        # Fix any broken escape sequences
-        cleaned = re.sub(r'\\([^"\\/bfnrtu])', r'\1', cleaned)
-        
-        return cleaned
-    
-    # Multiple parsing attempts with different cleaning strategies
-    parsing_attempts = [
-        # Attempt 1: Original JSON
-        lambda: json.loads(json_str),
-        
-        # Attempt 2: Basic cleaning
-        lambda: json.loads(clean_json_string(json_str)),
-        
-        # Attempt 3: Remove all control characters
-        lambda: json.loads(re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', json_str)),
-        
-        # Attempt 4: More aggressive cleaning
-        lambda: json.loads(re.sub(r'[^\x20-\x7E\n\t\r]', '', json_str)),
-        
-        # Attempt 5: Try to fix common JSON structure issues
-        lambda: json.loads(re.sub(r',(\s*[}\]])', r'\1', clean_json_string(json_str))),
-        
-        # Attempt 6: Last resort - try to extract just the essential parts
-        lambda: _extract_essential_json(json_str)
-    ]
-    
-    for i, attempt in enumerate(parsing_attempts, 1):
-        try:
-            result = attempt()
-            structured_logger.debug("JSON parsing succeeded",
-                                   attempt=i,
-                                   total_attempts=len(parsing_attempts))
-            return result
-        except json.JSONDecodeError as e:
-            structured_logger.debug("JSON parsing attempt failed",
-                                   attempt=i,
-                                   total_attempts=len(parsing_attempts),
-                                   error=str(e))
-            if i == len(parsing_attempts):
-                # Last attempt failed, show detailed error
-                structured_logger.error("All JSON parsing attempts failed",
-                                       total_attempts=len(parsing_attempts),
-                                       original_text_snippet=json_str[:300] if json_str else None)
-                raise ValueError(f"Failed to decode extracted JSON after {len(parsing_attempts)} attempts: {e}\nOriginal text snippet: {json_str[:200]}...")
-        except Exception as e:
-            structured_logger.warning("JSON parsing attempt failed with unexpected error",
-                                     attempt=i,
-                                     total_attempts=len(parsing_attempts),
-                                     error=str(e))
-            if i == len(parsing_attempts):
-                raise
-
-def _extract_essential_json(json_str: str) -> dict:
-    """Last resort: Try to extract essential JSON structure even if malformed"""
-    import re
-    
-    # Try to find title and script even in malformed JSON
-    title_match = re.search(r'"title"\s*:\s*"([^"]+)"', json_str)
-    script_match = re.search(r'"script"\s*:\s*"([^"]*)"', json_str, re.DOTALL)
-    
-    if title_match and script_match:
-        title = title_match.group(1)
-        script = script_match.group(1)
-        
-        # Clean up the script
-        script = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', script)
-        script = script.replace('\\n', '\n').replace('\\t', '\t').replace('\\"', '"')
-        
-        return {
-            "title": title,
-            "script": script
-        }
-    else:
-        raise ValueError("Could not extract essential JSON structure")
+def _extract_json_from_response(text: str, caller: str = "main.episode") -> dict:
+    """A generated episode, decoded strictly (gemini_generate.decode_episode; Codex review 6301014915): one JSON object, optionally in one code
+    fence, with non-empty string title, script and description. Nothing is repaired, cut out of prose or filled in; malformed, truncated or
+    incomplete output raises ModelReplyError naming the caller."""
+    from gemini_generate import decode_episode
+    return decode_episode(text, caller)
 
 # Vertex AI and Secret Manager imports
 try:
@@ -349,7 +246,8 @@ def initialize_vertex_ai():
 
         # Credentials should be picked up automatically by the library from the environment.
         # The gcloud auth application-default login or service account on Cloud Run handles this.
-        client = google_genai_client.Client(vertexai=True, project=GCP_PROJECT_ID, location=VERTEX_AI_REGION)
+        # Location: gemini_model.GEMINI_VERTEX_LOCATION ("global"); Gemini 3.8 Flash is not offered in us-central1 (#274, unverified)
+        client = vertex_client()
         
         # Test connection by listing a model
         models = client.models.list()
@@ -357,9 +255,9 @@ def initialize_vertex_ai():
         return client
         
     except Exception as e:
-        structured_logger.warning("Failed to initialize google-genai Vertex AI client, falling back to Google AI API",
-                                 error=str(e))
-        return None
+        # No fallback (#274): with Vertex switched on, a client that cannot start is an error, not a quiet switch to the Developer API.
+        structured_logger.error("Failed to initialize google-genai Vertex AI client while Vertex is enabled", error_type=type(e).__name__)
+        raise
 
 def load_all_api_keys_from_secret_manager():
     """Load ALL API keys from Secret Manager on startup"""
@@ -502,21 +400,10 @@ async def generate_research_driven_content(request: PodcastRequest) -> dict:
     structured_logger.info("Using research-driven content generation with proper methodology",
                           topic=request.topic)
     
-    # Try Vertex AI first, then fall back to Google AI API
+    # Vertex if it is configured (it is off in production), else the Google AI API. A Vertex failure raises: no fallback (#274).
     if vertex_ai_model:
         structured_logger.info("Using Vertex AI Gemini for content generation")
-        try:
-            return await generate_content_vertex_ai(request)
-        except Exception as e:
-            structured_logger.warning("Vertex AI failed, falling back to Google AI API",
-                                     error=str(e),
-                                     topic=request.topic)
-            google_key = get_google_api_key()
-            if not google_key:
-                structured_logger.error("No Google AI API key available",
-                                       topic=request.topic)
-                raise ValueError("Both Vertex AI and Google AI API are unavailable.")
-            return await generate_content_google_api(request, google_key)
+        return await generate_content_vertex_ai(request)
     else:
         structured_logger.info("Using Google AI API for research-driven content")
         google_key = get_google_api_key()
@@ -646,9 +533,7 @@ async def generate_content_google_api(request: PodcastRequest, google_key: str) 
 
 async def generate_podcast_from_analysis(paper: ResearchPaper, analysis: PaperAnalysis, request: PodcastRequest, api_key: str) -> dict:
     """Generate character-driven podcast content from research paper analysis"""
-    # Use google.generativeai directly for Google AI API (not the unified client)
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
+    # The Developer API through gemini_model.generate_rest (#274)
     
     # Get Copernicus character configuration
     character = get_copernicus_character()
@@ -775,41 +660,13 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
     try:
         structured_logger.info("Generating podcast script from research analysis",
                               paper_title=paper.title[:50] if paper and paper.title else None)
-        # Use Google AI API format (without models/ prefix) with fallback chain
-        # Only use stable 2.5 models - gemini-1.5-flash may not be available
-        fallback_models = ['gemini-2.5-flash', 'gemini-2.5-pro']
-        response_obj = None
-        model_name = None
-        last_error = None
-        
-        for model in fallback_models:
-            try:
-                structured_logger.info("Trying Google AI API model", model=model, paper_title=paper.title[:50] if paper and paper.title else None)
-                model_name = model
-                # Use google.generativeai.GenerativeModel (not client.models.generate_content)
-                generative_model = genai.GenerativeModel(model)
-                response_obj = generative_model.generate_content(prompt)
-                structured_logger.info("Google AI API successful", model=model, paper_title=paper.title[:50] if paper and paper.title else None)
-                break
-            except Exception as e:
-                last_error = e
-                error_msg = str(e).lower()
-                structured_logger.warning("Google AI API model failed, trying next",
-                                        model=model,
-                                        error=str(e),
-                                        paper_title=paper.title[:50] if paper and paper.title else None)
-                if "not found" in error_msg or "does not exist" in error_msg or "404" in error_msg:
-                    continue  # Try next model
-                else:
-                    raise  # Re-raise if it's not a "model not found" error
-        
-        if not response_obj:
-            raise last_error or Exception("All Google AI API models failed")
-        
-        # Extract text from response (google.generativeai returns response with .text attribute)
-        response_text = response_obj.text if hasattr(response_obj, 'text') else str(response_obj)
+        # One model, explicit settings (output limit, thinking), reply checked (gemini_model.generate_rest, #274).
+        # A failed, cut-off or empty reply raises GeminiReplyError; there is no fallback model.
+        model_name = GEMINI_MODEL
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.paper_podcast",
+                                                max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.paper_podcast")
             structured_logger.info("Research-driven podcast content generated successfully",
                                   model=model_name)
             return content
@@ -825,9 +682,7 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
 
 async def generate_topic_research_content(request: PodcastRequest, api_key: str) -> dict:
     """Generate character-driven research content for a topic without specific paper"""
-    # Use google.generativeai directly for Google AI API (not the unified client)
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
+    # The Developer API through gemini_model.generate_rest (#274)
     
     # Get Copernicus character configuration
     character = get_copernicus_character()
@@ -935,41 +790,13 @@ After generating the main content, create a detailed description following this 
     try:
         structured_logger.info("Generating topic-based research content with Gemini",
                               topic=request.topic)
-        # Use Google AI API format (without models/ prefix) with fallback chain
-        # Only use stable 2.5 models - gemini-1.5-flash may not be available
-        fallback_models = ['gemini-2.5-flash', 'gemini-2.5-pro']
-        response_obj = None
-        model_name = None
-        last_error = None
-        
-        for model in fallback_models:
-            try:
-                structured_logger.info("Trying Google AI API model", model=model, topic=request.topic)
-                model_name = model
-                # Use google.generativeai.GenerativeModel (not client.models.generate_content)
-                generative_model = genai.GenerativeModel(model)
-                response_obj = generative_model.generate_content(prompt)
-                structured_logger.info("Google AI API successful", model=model, topic=request.topic)
-                break
-            except Exception as e:
-                last_error = e
-                error_msg = str(e).lower()
-                structured_logger.warning("Google AI API model failed, trying next",
-                                        model=model,
-                                        error=str(e),
-                                        topic=request.topic)
-                if "not found" in error_msg or "does not exist" in error_msg or "404" in error_msg:
-                    continue  # Try next model
-                else:
-                    raise  # Re-raise if it's not a "model not found" error
-        
-        if not response_obj:
-            raise last_error or Exception("All Google AI API models failed")
-        
-        # Extract text from response (google.generativeai returns response with .text attribute)
-        response_text = response_obj.text if hasattr(response_obj, 'text') else str(response_obj)
+        # One model, explicit settings (output limit, thinking), reply checked (gemini_model.generate_rest, #274).
+        # A failed, cut-off or empty reply raises GeminiReplyError; there is no fallback model.
+        model_name = GEMINI_MODEL
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="main.topic_research",
+                                                max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS, temperature=0.8, top_p=0.95)
         if response_text:
-            content = _extract_json_from_response(response_text)
+            content = _extract_json_from_response(response_text, "main.topic_research")
             
             # Apply content fixes
             if 'script' in content:
@@ -1104,27 +931,13 @@ IMPORTANT: Do NOT include a "## Episode Overview" header. Start directly with 1-
     try:
         structured_logger.info("Generating podcast script from research analysis using Vertex AI",
                               paper_title=paper.title[:50] if paper and paper.title else None)
-        # Try Gemini 3.0 first, fallback to 2.5 if not available
-        model_name = 'models/gemini-3.0-flash'
-        try:
-            response = vertex_ai_model.models.generate_content(
-                model=model_name,
-                contents=prompt
-            )
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "does not exist" in error_msg:
-                structured_logger.info("Gemini 3.0 not available, falling back to 2.5")
-                model_name = 'models/gemini-2.5-flash'
-                response = vertex_ai_model.models.generate_content(
-                    model=model_name,
-                    contents=prompt
-                )
-            else:
-                raise
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model.generate_vertex, #274)
+        model_name = GEMINI_MODEL
+        response_text = generate_vertex(vertex_ai_model, prompt, caller="main.vertex_generate", max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS,
+                                        temperature=0.8, top_p=0.95)
         
-        if response and response.text:
-            content = _extract_json_from_response(response.text)
+        if response_text:
+            content = _extract_json_from_response(response_text, "main.vertex_generate")
             structured_logger.info("Vertex AI research-driven podcast content generated successfully",
                                   model=model_name)
             return content
@@ -1231,28 +1044,13 @@ Generate a detailed, engaging episode description (aim for 2500-3500 characters 
     try:
         structured_logger.info("Generating topic-based research content with Vertex AI Gemini",
                               topic=request.topic)
-        # Try Gemini 3.0 first, fallback to 2.5 if not available
-        model_name = 'models/gemini-3.0-flash'
-        try:
-            response = vertex_ai_model.models.generate_content(
-                model=model_name,
-                contents=prompt
-            )
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "does not exist" in error_msg:
-                structured_logger.info("Gemini 3.0 not available, falling back to 2.5",
-                                      topic=request.topic)
-                model_name = 'models/gemini-2.5-flash'
-                response = vertex_ai_model.models.generate_content(
-                    model=model_name,
-                    contents=prompt
-                )
-            else:
-                raise
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model.generate_vertex, #274)
+        model_name = GEMINI_MODEL
+        response_text = generate_vertex(vertex_ai_model, prompt, caller="main.vertex_generate", max_output_tokens=LEGACY_SCRIPT_MAX_OUTPUT_TOKENS,
+                                        temperature=0.8, top_p=0.95)
         
-        if response and response.text:
-            content = _extract_json_from_response(response.text)
+        if response_text:
+            content = _extract_json_from_response(response_text, "main.vertex_generate")
             
             # Apply content fixes
             if 'script' in content:
@@ -1930,6 +1728,16 @@ class ResearchPaperModel(BaseModel):
     preprocessing: Optional[ResearchPaperPreprocessing] = None
 
 
+PREPROCESS_FIELDS = {"key_findings": list, "summary": str, "entities": dict}
+
+
+def parse_preprocessing(text: str) -> dict:
+    """A preprocessing reply, strictly (json_reply, #274): a JSON object with every field typed; nothing cut out of prose, nothing
+    defaulted. Anything else raises StructuredReplyError naming main.preprocess."""
+    from json_reply import parse_json_reply
+    return parse_json_reply(text, caller="main.preprocess", required=PREPROCESS_FIELDS)
+
+
 async def preprocess_paper_with_llm(paper: ResearchPaperModel) -> ResearchPaperPreprocessing:
     """Preprocess a research paper using LLM to extract key information"""
     try:
@@ -1953,56 +1761,32 @@ Please provide:
 
 Format your response as JSON with keys: key_findings (array), summary (string), entities (object with arrays for genes, proteins, equations, methods, organisms)"""
 
-        # Use available AI model (updated to gemini-2.5-flash - gemini-2.0 deprecated June 1, 2026)
-        model_used = "gemini-2.5-flash"
-        response_text = ""
-        
+        # One model, explicit settings, reply checked; a failure raises, with no fallback (gemini_model, #274)
+        model_used = GEMINI_MODEL
         if vertex_ai_model:
-            response = vertex_ai_model.models.generate_content(
-                model='models/gemini-2.5-flash',
-                contents=prompt
-            )
-            response_text = response.text
+            response_text = generate_vertex(vertex_ai_model, prompt, caller="main.preprocess", max_output_tokens=PREPROCESS_MAX_OUTPUT_TOKENS,
+                                            temperature=0.2, json_mode=True)
         elif get_google_api_key():
-            import google.generativeai as genai
-            genai.configure(api_key=get_google_api_key())
-            model = genai.GenerativeModel('gemini-2.5-flash')
-            response = model.generate_content(prompt)
-            response_text = response.text
+            response_text = await asyncio.to_thread(generate_rest, prompt, get_google_api_key(), caller="main.preprocess",
+                                                    max_output_tokens=PREPROCESS_MAX_OUTPUT_TOKENS, temperature=0.2, json_mode=True)
         else:
             raise Exception("No AI model available for preprocessing")
-        
-        # Parse JSON response
-        # Clean the response to extract JSON
-        json_start = response_text.find('{')
-        json_end = response_text.rfind('}') + 1
-        if json_start != -1 and json_end > json_start:
-            json_str = response_text[json_start:json_end]
-            parsed_data = json.loads(json_str)
-            
-            return ResearchPaperPreprocessing(
-                key_findings=parsed_data.get('key_findings', []),
-                llm_summary=parsed_data.get('summary', ''),
-                entities_extracted=parsed_data.get('entities', {}),
-                processed_by_model=model_used,
-                processed_at=datetime.utcnow().isoformat()
-            )
-        else:
-            # Fallback if JSON parsing fails
-            return ResearchPaperPreprocessing(
-                key_findings=[],
-                llm_summary=response_text[:500],  # First 500 chars
-                entities_extracted={},
-                processed_by_model=model_used,
-                processed_at=datetime.utcnow().isoformat()
-            )
-            
+
+        parsed_data = parse_preprocessing(response_text)
+        return ResearchPaperPreprocessing(
+            key_findings=parsed_data['key_findings'],
+            llm_summary=parsed_data['summary'],
+            entities_extracted=parsed_data['entities'],
+            processed_by_model=model_used,
+            processed_at=datetime.utcnow().isoformat()
+        )
+
     except Exception as e:
         structured_logger.error("Error preprocessing paper",
                                paper_title=paper.title if paper else None,
-                               error=str(e))
-        # Return empty preprocessing rather than failing
-        return ResearchPaperPreprocessing()
+                               error_type=type(e).__name__)
+        # Fails visibly (#274): an empty preprocessing record looked like a processed paper
+        raise
 
 # --- GLMP API Endpoints ---
 

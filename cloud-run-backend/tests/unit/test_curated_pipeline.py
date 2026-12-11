@@ -246,8 +246,10 @@ def test_the_writer_call_has_temperature_and_room_and_uses_the_check_request_sha
     call = cp.make_writer_llm("k", post=post)
     assert run(call("sys", "user")) == "{\"dialogue\": \"HOST: Hi.\"}"
     gc = seen["body"]["generationConfig"]
-    assert gc["temperature"] == cp.WRITER_TEMPERATURE and gc["maxOutputTokens"] == cp.WRITER_MAX_OUTPUT_TOKENS and gc["responseMimeType"] == "application/json"
-    assert seen["headers"]["x-goog-api-key"] == "k" and "gemini" in seen["url"]
+    # gemini-3.8-flash (#274): an explicit limit for one section, and the thinking level set
+    assert gc["temperature"] == cp.WRITER_TEMPERATURE and gc["maxOutputTokens"] == cp.WRITER_MAX_OUTPUT_TOKENS == 12288
+    assert gc["responseMimeType"] == "application/json" and gc["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert seen["headers"]["x-goog-api-key"] == "k" and seen["url"].endswith("/models/gemini-3.8-flash:generateContent")
 
 
 def test_a_model_error_in_the_section_writer_or_the_notes_step_is_repeated_not_fatal():

@@ -3,15 +3,22 @@ Research Paper Processor for Google Gemini Integration
 Adapted from copernicus_backup/src/services/paperProcessor.ts
 """
 
+import asyncio
 import json
-from json_reply import parse_json_reply
+from json_reply import StructuredReplyError, parse_json_reply
+
+# The fields the analysis prompt asks for; the reply must carry every one, typed (#274)
+PAPER_ANALYSIS_FIELDS = {"summary": str, "key_findings": list, "significance": list, "interdisciplinary_connections": list,
+                         "implications": list, "methodology_analysis": str, "future_research_directions": list,
+                         "confidence_score": (int, float)}
 import time
 import hashlib
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import google.generativeai as genai
 import os
+
+PAPER_ANALYSIS_MAX_OUTPUT_TOKENS = 8192   # explicit for one paper analysis (#274); a reply cut off at the limit raises
 
 # Cache duration in seconds (24 hours)
 CACHE_DURATION = 24 * 60 * 60
@@ -94,14 +101,8 @@ def cleanup_cache() -> None:
 async def analyze_paper_with_gemini(paper: ResearchPaper, options: AnalyzeOptions, api_key: str) -> PaperAnalysis:
     """Analyze research paper using Google Gemini"""
     
-    # Configure Gemini
-    genai.configure(api_key=api_key)
-    # Use stable 2.5 models - gemini-1.5-flash may not be available
-    try:
-        model = genai.GenerativeModel('gemini-2.5-flash')
-    except Exception:
-        # Fallback to gemini-2.5-pro if flash not available
-        model = genai.GenerativeModel('gemini-2.5-pro')
+    # One model, explicit settings (output limit, thinking), reply checked: gemini_model.generate_rest (#274). No fallback model.
+    from gemini_model import generate_rest
     
     # Create comprehensive analysis prompt
     prompt = f"""
@@ -136,42 +137,26 @@ Rules:
     try:
         print(f"🔄 Analyzing paper with Google Gemini: {paper.title[:50]}...")
         
-        response = model.generate_content(prompt)
-        
-        if not response.text:
-            raise Exception("Empty response from Gemini")
+        # A failed, cut-off, blocked or empty reply raises GeminiReplyError here; nothing partial is parsed
+        response_text = await asyncio.to_thread(generate_rest, prompt, api_key, caller="paper_processor",
+                                                max_output_tokens=PAPER_ANALYSIS_MAX_OUTPUT_TOKENS, temperature=0.7, json_mode=True)
             
-        # Parse JSON response
-        parse_failed = False
-        try:
-            analysis_data = parse_json_reply(response.text)
-        except json.JSONDecodeError:
-            parse_failed = True
-            # If JSON parsing fails, create structured response from text
-            analysis_data = {
-                "summary": response.text[:500],
-                "key_findings": ["Analysis generated but not in expected JSON format"],
-                "significance": [],
-                "interdisciplinary_connections": [],
-                "implications": [],
-                "citations": [],
-                "methodology_analysis": "See summary for methodology analysis",
-                "future_research_directions": [],
-                "confidence_score": 0.7
-            }
-        
-        # Create PaperAnalysis object
+        # Strict (json_reply, #274; Codex review 6301014915): every field the prompt asks for, typed; a malformed, cut-off or incomplete
+        # reply raises StructuredReplyError naming the caller. No analysis is built from raw text and no field is defaulted.
+        analysis_data = parse_json_reply(response_text, caller="paper_processor", required=PAPER_ANALYSIS_FIELDS)
+        for name, kind in PAPER_ANALYSIS_FIELDS.items():
+            if kind is list and not all(isinstance(x, str) for x in analysis_data[name]):
+                raise StructuredReplyError(f"paper_processor: every item of {name!r} must be a string")
         analysis = PaperAnalysis(
-            summary=analysis_data.get("summary", ""),
-            key_findings=analysis_data.get("key_findings", []),
-            significance=analysis_data.get("significance", []),
-            interdisciplinary_connections=analysis_data.get("interdisciplinary_connections", []),
-            implications=analysis_data.get("implications", []),
+            summary=analysis_data["summary"],
+            key_findings=analysis_data["key_findings"],
+            significance=analysis_data["significance"],
+            interdisciplinary_connections=analysis_data["interdisciplinary_connections"],
+            implications=analysis_data["implications"],
             citations=[],  # gap 3 fix 1 (C2): never keep a model-written citation string
-            methodology_analysis=analysis_data.get("methodology_analysis", ""),
-            future_research_directions=analysis_data.get("future_research_directions", []),
-            confidence_score=analysis_data.get("confidence_score", 0.8),
-            analysis_failed=parse_failed,
+            methodology_analysis=analysis_data["methodology_analysis"],
+            future_research_directions=analysis_data["future_research_directions"],
+            confidence_score=float(analysis_data["confidence_score"]),
         )
         
         print(f"✅ Paper analysis completed with confidence: {analysis.confidence_score}")

@@ -27,7 +27,10 @@ import curated_checks as cc
 import curated_mode
 import curated_sources as cs
 from attribution_check import AttributionCheckUnavailable, AttributionResult, LlmCall, check_attributions
-from json_reply import parse_json_reply
+from json_reply import StructuredReplyError, check_object, parse_json_reply
+
+# One verdict, as the prompt asks for it; a reason may be empty, credited_person may be null
+VERDICT_FIELDS = {"n": int, "verdict": str, "credited_person": (str, type(None)), "person_words_belong_to_someone_else": bool, "reason": str}
 from speakable import spoken_source
 
 MAX_SOURCE_CHARS = 16000        # of one source text sent to the model
@@ -572,6 +575,24 @@ def _best_excerpt(sentence: str, texts: Sequence[str]) -> str:
     return " ".join(best.split()[:EXCERPT_WORDS])
 
 
+def parse_verdicts(raw: str) -> list:
+    """The "verdicts" list of a reply, strictly (json_reply, #274): malformed, cut-off or incomplete output raises
+    AttributionCheckUnavailable, never repaired."""
+    try:
+        items = parse_json_reply(raw, caller="curated attribution check", required={"verdicts": list})["verdicts"]
+        seen = set()
+        for k, it in enumerate(items, 1):   # every entry, typed; one malformed entry fails the whole answer (Codex review 6301428832)
+            check_object(it, f"curated attribution check: entry {k}", VERDICT_FIELDS, empty_ok=("reason", "credited_person"))
+            if it["verdict"].strip().lower() not in ("supported", "partly", "unsupported"):
+                raise StructuredReplyError(f"curated attribution check: entry {k}: the verdict is not supported, partly or unsupported")
+            if it["n"] in seen:
+                raise StructuredReplyError(f"curated attribution check: entry {k}: sentence {it['n']} is judged twice")
+            seen.add(it["n"])
+        return items
+    except ValueError as e:
+        raise AttributionCheckUnavailable(f"attribution check returned an unparseable answer: {e}", raw)
+
+
 async def _judge_commentary(routed: List[Routed], router: Router, llm: LlmCall) -> None:
     if not routed:
         return
@@ -586,29 +607,17 @@ async def _judge_commentary(routed: List[Routed], router: Router, llm: LlmCall) 
         raw = await llm(SYSTEM, f"{INSTRUCTIONS}\n\nSOURCES:\n{block}\n\nSENTENCES:\n{lines}")
     except Exception as e:
         raise AttributionCheckUnavailable(f"attribution check failed: {type(e).__name__}: {e}")
-    try:
-        data = parse_json_reply(raw)
-    except Exception:
-        data = None
-    items = data.get("verdicts") if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        raise AttributionCheckUnavailable("attribution check returned an unparseable answer", raw)
-    answered: Dict[int, Dict[str, Any]] = {}
-    for it in items:
-        if isinstance(it, dict):
-            try:
-                answered[int(it.get("n"))] = it
-            except (TypeError, ValueError):
-                continue
+    items = parse_verdicts(raw)
+    answered: Dict[int, Dict[str, Any]] = {it["n"]: it for it in items}
+    if set(answered) != set(range(1, len(routed) + 1)):
+        raise AttributionCheckUnavailable("attribution check did not judge every sentence exactly once", raw)
     for n, r in enumerate(routed, 1):
-        it = answered.get(n)
-        verdict = str((it or {}).get("verdict") or "").strip().lower()
-        if verdict not in ("supported", "partly", "unsupported"):
-            raise AttributionCheckUnavailable("attribution check did not judge every sentence", raw)
+        it = answered[n]
+        verdict = it["verdict"].strip().lower()
         r.verdict = verdict
-        r.credited_person = (it.get("credited_person") or None) if isinstance(it.get("credited_person"), str) else None
-        r.person_misattributed = bool(it.get("person_words_belong_to_someone_else")) and r.credited_person is not None
-        r.model_reason = str(it.get("reason") or "")[:300]
+        r.credited_person = it["credited_person"].strip() or None if isinstance(it["credited_person"], str) else None
+        r.person_misattributed = it["person_words_belong_to_someone_else"] and r.credited_person is not None
+        r.model_reason = it["reason"][:300]
         r.excerpt = _best_excerpt(r.sentence, [by_pid[p].text for p in r.pids])
         r.passed = verdict == "supported" or (verdict == "partly" and not r.person_misattributed)
         r.reason = ("the source text supports it" if verdict == "supported" else

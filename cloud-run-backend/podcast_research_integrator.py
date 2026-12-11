@@ -113,6 +113,8 @@ class PodcastResearchContext:
     # Curated-sources mode (design §3.1): the frozen, approved source list this context was built from (a curated_mode.CuratedRun).
     # None in the ordinary mode, where nothing treats the context differently.
     curated: Optional[Any] = None
+    # Kept fallbacks taken during research (#274), for example deterministic focused queries after a failed model reply; written to the job
+    fallbacks: List[Dict[str, Any]] = field(default_factory=list)
 
 class PodcastResearchIntegrator:
     """
@@ -146,6 +148,7 @@ class PodcastResearchIntegrator:
         4. Extract authentic citations and findings
         5. Assess research quality
         """
+        self.research_pipeline.fallbacks = []   # this run's kept fallbacks only (#274)
         
         print(f"🔬 COPERNICUS RESEARCH PIPELINE: {topic}")
         print(f"   Philosophy: the delta, stated plainly and only as far as the papers support; evidence-based")
@@ -324,7 +327,8 @@ class PodcastResearchIntegrator:
             relevance_scores=dict(scores),
             requested_pid="P1" if required else None,
             research_quality_score=research_quality_score,
-            recommended_expertise_level=recommended_level
+            recommended_expertise_level=recommended_level,
+            fallbacks=list(getattr(self.research_pipeline, "fallbacks", []) or []),
         )
     
     async def curated_research_for_podcast(self, run, expertise_level: str = "intermediate") -> PodcastResearchContext:

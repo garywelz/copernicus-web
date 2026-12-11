@@ -167,6 +167,16 @@ def _keyword_overlap_score(keyword: Optional[str], title: str, body: str) -> int
     return len(tokens & hay)
 
 
+
+def parse_concepts(text: str) -> List[str]:
+    """The concepts in a knowledge-map reply, strictly (json_reply, #274): a JSON array of strings, optionally in one code fence; anything
+    else raises StructuredReplyError naming knowledge_map. Nothing is repaired."""
+    from json_reply import StructuredReplyError, parse_json_reply
+    concepts = parse_json_reply(text, caller="knowledge_map", expect=list)
+    if not all(isinstance(c, str) for c in concepts):
+        raise StructuredReplyError("knowledge_map: every concept must be a string")
+    return concepts
+
 class KnowledgeMapService:
     """
     Service for building and querying the mathematics knowledge map.
@@ -732,19 +742,10 @@ class KnowledgeMapService:
         # LLM-based concept extraction
         if use_llm:
             try:
-                from vertexai.generative_models import GenerativeModel
-                import vertexai
-                import os
-                
-                # Initialize Vertex AI
-                project_id = os.getenv("GCP_PROJECT_ID", "regal-scholar-453620-r7")
-                region = os.getenv("GCP_REGION", "us-central1")
-                
-                if not vertexai.is_initialized():
-                    vertexai.init(project=project_id, location=region)
-                
-                # Updated to gemini-2.5-flash (gemini-2.0 models deprecated June 1, 2026)
-                model = GenerativeModel("gemini-2.5-flash")
+                # Vertex through google-genai (the vertexai.generative_models SDK is retired): one model, explicit settings, reply
+                # checked (gemini_model.generate_vertex, #274). Location gemini_model.GEMINI_VERTEX_LOCATION.
+                from gemini_model import generate_vertex, vertex_client
+                client = vertex_client()
                 
                 papers_to_extract = papers
                 if max_papers_for_llm:
@@ -770,19 +771,11 @@ Return a JSON list of 3-5 key mathematical concepts, theorems, or methods mentio
 Format: ["concept1", "concept2", "concept3"]
 Only return the JSON array, no other text."""
 
-                        response = model.generate_content(prompt)
-                        concepts_text = response.text.strip()
+                        concepts_text = generate_vertex(client, prompt, caller="knowledge_map", max_output_tokens=2048,
+                                                        temperature=0.2, json_mode=True).strip()
                         
-                        # Parse JSON
-                        import json
-                        # Remove markdown code blocks if present
-                        if concepts_text.startswith('```'):
-                            concepts_text = concepts_text.split('```')[1]
-                            if concepts_text.startswith('json'):
-                                concepts_text = concepts_text[4:]
-                        concepts_text = concepts_text.strip()
-                        
-                        extracted_concepts = json.loads(concepts_text)
+                        # Strict (#274): a malformed reply raises and this paper is skipped (logged below), never repaired
+                        extracted_concepts = parse_concepts(concepts_text)
                         
                         for concept in extracted_concepts:
                             if isinstance(concept, str) and len(concept) > 2:

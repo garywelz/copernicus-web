@@ -13,7 +13,8 @@ import curated_script as csr
 import curated_sources as cs
 import rejection_log
 from curated_attribution import check_attributions_for
-from named_work_check import check_naming, check_reply_text, check_request
+from gemini_model import GEMINI_MODEL, log_model_version, rest_payload, rest_request
+from named_work_check import CHECK_THINKING_BUDGET, check_naming, check_reply_text, check_request
 from script_style import banned_phrase_hits, greeting_hits, prompt_list
 from speech_text import notation_problems
 from topic_checks import missing_coverage_statements, read_aloud_sentences, uncovered_named_things
@@ -22,24 +23,19 @@ from utils.script_validation import calculate_maximum_words_for_duration, calcul
 NAMING_PASSES = 2          # a supplied script's naming check runs this many times and the papers named are the union (as in the job)
 MAX_TRANSIENT_RETRIES = 6      # model errors for the whole run (it makes many more calls than one script did); each is repeated, none counts against the script
 WRITER_TEMPERATURE = 0.6
-WRITER_MAX_OUTPUT_TOKENS = 8192
+WRITER_MAX_OUTPUT_TOKENS = 12288   # explicit for one section (8192 before #274); a section cut off at the limit raises, it is never used
 
 
-def make_writer_llm(api_key: str, model: str = "gemini-2.5-flash", temperature: float = WRITER_TEMPERATURE, post=None) -> csr.LlmCall:
-    """The section writer: the same key and REST call as the checks, but with a little temperature and room for a section."""
-    import requests
-    send = post or requests.post
+def make_writer_llm(api_key: str, model: str = GEMINI_MODEL, temperature: float = WRITER_TEMPERATURE, post=None) -> csr.LlmCall:
+    """The section writer: the same key, REST call and reply check as the checks, but with a little temperature and room for a section."""
 
     async def call(system: str, user: str) -> str:
         def run() -> str:
-            body = check_request(system, user)
-            body["generationConfig"]["temperature"] = temperature
-            body["generationConfig"]["maxOutputTokens"] = WRITER_MAX_OUTPUT_TOKENS
-            r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=body, timeout=180)
-            if r.status_code != 200:
-                raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            return check_reply_text(r.json())
+            body = rest_request(user, model, WRITER_MAX_OUTPUT_TOKENS, system=system, temperature=temperature, json_mode=True,
+                                thinking_budget_2x=CHECK_THINKING_BUDGET)
+            payload = rest_payload(body, api_key, model, timeout=180, post=post)
+            log_model_version(model, payload, "writer")
+            return check_reply_text(payload)
         return await asyncio.to_thread(run)
     return call
 
@@ -223,14 +219,17 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
             viol = hostile_referee.as_violations(first)
             reject([{"attempt": state["checks"], "check": "referee", "kind": "agreed_objection", "sentence": v["find"]} for v in viol])
             by, lost = csr.locate(viol, builder.sections)
-            repaired = []
+            repaired, refused = [], []
             for key, vs in by.items():
                 section = next(s for s in plan if s.key == key)
                 new = await builder.repair_section(section, builder.sections[key], vs)
                 if new is not None:
                     builder.sections[key] = new
                     repaired.append(key)
-            builder.trace.append({"stage": "referee_repair", "agreed": len(viol), "repaired": repaired, "unlocated": len(lost)})
+                else:
+                    refused.append(key)   # an unusable revision (not the JSON asked for, or it lost passing sentences): recorded (#274)
+            builder.trace.append({"stage": "referee_repair", "agreed": len(viol), "repaired": repaired, "refused": refused,
+                                  "unlocated": len(lost)})
             if repaired:
                 after = await builder.violations_of(builder.sections)
                 if after:

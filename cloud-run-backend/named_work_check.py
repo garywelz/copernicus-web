@@ -17,6 +17,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
+from gemini_model import GEMINI_MODEL, log_model_version, reply_text, rest_payload, rest_request
+
 LlmCall = Callable[[str, str], Awaitable[str]]  # (system, user) -> JSON text
 
 PROMPT_ID = "NAMED-WORKS@1"
@@ -460,21 +462,13 @@ def _locate(text: str, quote: str) -> int:
 
 
 def _parse(raw: str):
-    """JSON from the model's answer: plain, then with code fences removed, then with stray backslashes (LaTeX in a
-    quoted passage is not a valid JSON escape) doubled. Returns None if nothing parses."""
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
-    for variant in (text, text.replace("\\", "\\\\").replace('\\\\"', '\\"')):
-        try:
-            return json.loads(variant)
-        except Exception:
-            pass
-        i = variant.find("{")
-        if i > 0:
-            try:
-                return json.JSONDecoder().raw_decode(variant[i:])[0]
-            except Exception:
-                pass
-    return None
+    """The model's answer, decoded strictly (json_reply.parse_json_reply, #274): one optional code fence removed, nothing repaired. A reply
+    that is not a JSON object with a "mentions" list raises NamingCheckUnavailable."""
+    from json_reply import parse_json_reply
+    try:
+        return parse_json_reply(raw, caller="named-work extraction", required={"mentions": list})
+    except ValueError as e:
+        raise NamingCheckUnavailable(f"named-work extraction returned an unparseable answer: {e}", raw)
 
 
 # ---------------------------------------------------------------- the check
@@ -484,19 +478,24 @@ async def _extract(llm_call: LlmCall, label: str, text: str) -> List[Dict[str, A
         raw = await llm_call(SYSTEM, user)
     except Exception as e:
         raise NamingCheckUnavailable(f"named-work extraction failed: {type(e).__name__}: {e}")
-    data = _parse(raw)
-    ms = data.get("mentions") if isinstance(data, dict) else None
-    if not isinstance(ms, list):
-        raise NamingCheckUnavailable("named-work extraction returned an unparseable answer", raw)
+    ms = _parse(raw)["mentions"]
+    from json_reply import check_object, check_string_list
     out = []
-    for m in ms:
-        if not isinstance(m, dict) or not (m.get("quote") or "").strip():
-            continue
-        yr = m.get("year")
-        out.append({"quote": str(m["quote"])[:200], "authors": [str(a) for a in (m.get("authors") or [])][:6],
-                    "year": int(yr) if isinstance(yr, (int, float)) or (isinstance(yr, str) and yr.isdigit()) else None,
-                    "title_words": [str(w) for w in (m.get("title_words") or [])][:12], "where": label})
+    try:   # every mention, typed; one malformed mention fails the whole extraction (Codex review 6301428832), none is skipped
+        for n, m in enumerate(ms, 1):
+            caller = f"named-work extraction: mention {n}"
+            check_object(m, caller, MENTION_FIELDS)
+            check_string_list(m["authors"], caller, "authors")
+            check_string_list(m["title_words"], caller, "title_words")
+            out.append({"quote": m["quote"].strip()[:200], "authors": m["authors"][:6], "year": int(m["year"]) if m["year"] is not None else None,
+                        "title_words": m["title_words"][:12], "where": label})
+    except ValueError as e:
+        raise NamingCheckUnavailable(f"named-work extraction returned an unparseable answer: {e}", raw)
     return out
+
+
+# One mention, as the prompt asks for it: year an integer or null
+MENTION_FIELDS = {"quote": str, "authors": list, "year": (int, type(None)), "title_words": list}
 
 
 # The episode's own topic is not a work: a host who says 'today we're exploring "<the topic>"' has quoted the question, not a paper.
@@ -676,42 +675,33 @@ def feedback_text(result: NamingResult, confirmed_papers: Sequence[Any]) -> str:
         "and the description, and say \"the link is in the description\" only right after naming one of these papers.\n" + extra)
 
 
-CHECK_MAX_OUTPUT_TOKENS = 8192
+CHECK_MAX_OUTPUT_TOKENS = 12288   # explicit for this task (8192 before #274); a reply cut off at the limit raises, it is never used
 CHECK_THINKING_BUDGET = 0     # these calls extract structured text and need no reasoning; with dynamic thinking on, hidden reasoning counts
 #                               against the output limit and a slow call returns an empty or cut-off answer (seen on the paper analyses on
-#                               2026-10-12 and on the naming check on Cloud Run on 2026-10-14: four unreadable answers in a row, 30 s each)
+#                               2026-10-12 and on the naming check on Cloud Run on 2026-10-14: four unreadable answers in a row, 30 s each).
+#                               A 3.x model cannot switch thinking off: it gets the pinned low level (gemini_model.thinking_config).
 
 
-def check_request(system: str, user: str) -> Dict[str, Any]:
-    return {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"parts": [{"text": user}]}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": CHECK_MAX_OUTPUT_TOKENS, "responseMimeType": "application/json",
-                                 "thinkingConfig": {"thinkingBudget": CHECK_THINKING_BUDGET}}}
+def check_request(system: str, user: str, model: str = GEMINI_MODEL) -> Dict[str, Any]:
+    """A check call's body, every setting explicit: temperature 0, JSON out, the output limit, and thinking (off on 2.x, low on 3.x)."""
+    return rest_request(user, model, CHECK_MAX_OUTPUT_TOKENS, system=system, temperature=0, json_mode=True,
+                        thinking_budget_2x=CHECK_THINKING_BUDGET)
 
 
 def check_reply_text(payload: Dict[str, Any]) -> str:
-    """The text of a check call's reply; a call that did not finish with STOP raises (the caller treats it as a model error)."""
-    cands = payload.get("candidates") or []
-    if not cands:
-        raise RuntimeError("no candidate in the reply" + (f" (blocked: {payload['promptFeedback']})" if payload.get("promptFeedback") else ""))
-    finish = cands[0].get("finishReason")
-    if finish not in (None, "STOP"):
-        raise RuntimeError(f"the reply ended with {finish}, not STOP")
-    parts = ((cands[0].get("content") or {}).get("parts")) or []
-    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    """The text of a check call's reply (gemini_model.reply_text): anything but a STOP reply with text raises, and the caller treats it as a
+    model error."""
+    return reply_text(payload)
 
 
-def make_gemini_llm_call(api_key: str, model: str = "gemini-2.5-flash", post=None) -> LlmCall:
-    """Production wrapper: the same Google AI key the generator already uses, temperature 0, JSON out, thinking off (REST, because the older
-    SDK cannot set the thinking budget). Used by the naming check, the attribution check and the focused-query writer."""
-    import requests
-    send = post or requests.post
+def make_gemini_llm_call(api_key: str, model: str = GEMINI_MODEL, post=None) -> LlmCall:
+    """Production wrapper: the same Google AI key the generator already uses, temperature 0, JSON out, thinking off or low (REST). Used by the
+    naming check, the attribution check and the focused-query writer."""
 
     async def call(system: str, user: str) -> str:
         def run() -> str:
-            r = send(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=check_request(system, user), timeout=120)
-            if r.status_code != 200:
-                raise RuntimeError(f"{model} answered HTTP {r.status_code}: {r.text[:200]}")
-            return check_reply_text(r.json())
+            payload = rest_payload(check_request(system, user, model), api_key, model, timeout=120, post=post)
+            log_model_version(model, payload, "check")
+            return check_reply_text(payload)
         return await asyncio.to_thread(run)
     return call

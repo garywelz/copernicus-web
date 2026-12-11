@@ -50,6 +50,7 @@ class ComprehensiveResearchPipeline:
     """
     
     def __init__(self):
+        self.fallbacks = []   # kept fallbacks taken during a search (#274): copied into the research context and the job record
         # Load API keys from environment
         self.pubmed_api_key = os.getenv("PUBMED_API_KEY")
         self.openrouter_api_key = os.getenv("OPENROUTER_API_KEY")
@@ -299,6 +300,7 @@ class ComprehensiveResearchPipeline:
     FOCUSED_MAX_RESULTS = 10
     ARXIV_MAX_AFTER_FOCUS = 20
     query_llm = None
+    fallbacks: List[Dict[str, Any]]   # kept fallbacks taken during a search (set per instance in __init__), copied to the job by the integrator
     _ARXIV_ID = re.compile(r"arxiv\.org/abs/(\d{4}\.\d{4,5})", re.I)
 
     def _arxiv_key(self, source) -> str:
@@ -308,7 +310,8 @@ class ComprehensiveResearchPipeline:
     async def _add_focused_arxiv_results(self, topic: str, sentence_sources: List[ResearchSource]) -> List[ResearchSource]:
         from paper_confirmation import RegistryUnavailable
         from search_queries import focused_queries, query_terms, lexical_score, distinctive_terms, keep_focused_paper
-        queries = await focused_queries(topic, self.query_llm)
+        # A failed or invalid model answer falls back to deterministic queries, logged and recorded in self.fallbacks (#274)
+        queries = await focused_queries(topic, self.query_llm, trace=self.fallbacks)
         if not queries:
             return sentence_sources
         distinctive = distinctive_terms(topic)   # a paper only a focused query found must contain one of these (fix 7)

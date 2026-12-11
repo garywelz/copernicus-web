@@ -10,7 +10,14 @@ Integrates sophisticated patterns from legacy Copernicus architecture:
 import asyncio
 import aiohttp
 import json
-from json_reply import parse_json_reply
+from json_reply import StructuredReplyError, parse_json_reply
+
+# The fields the paper-analysis and theme prompts ask for; a reply must carry every one, typed (#274)
+PAPER_ANALYSIS_FIELDS = {"title": str, "summary": str, "key_findings": list, "methodology": str, "implications": str, "related_work": str,
+                         "technical_complexity": str, "suggested_questions": list, "keywords": list, "significance": str,
+                         "interdisciplinary_connections": list, "practical_applications": list, "future_research_directions": list}
+THEME_FIELDS = {"theme": str, "expansion_directives": str, "technical_depth": str, "estimated_duration": (int, float),
+                "speaker_assignments": list, "key_concepts": list}
 import os
 from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime, timedelta
@@ -168,8 +175,8 @@ class EnhancedResearchService:
         last_error = None
         for attempt in (1, 2):
             try:
-                response = await self._call_google_ai(prompt, max_tokens=3000)
-                analysis_data = parse_json_reply(response)
+                response = await self._call_google_ai(prompt, max_tokens=8192)
+                analysis_data = parse_json_reply(response, caller="research.paper_analysis", expect=dict)
                 return self._validate_paper_analysis(analysis_data)
             except Exception as e:
                 last_error = e
@@ -193,11 +200,12 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=2500)  # 1000 cut the reply off mid-sentence (2026-10-13)
-            connections = parse_json_reply(response)
-            if not isinstance(connections, list):
-                return [[] for _ in analyses]
-            return [c if isinstance(c, list) else [str(c)] for c in connections]
+            response = await self._call_google_ai(prompt, max_tokens=8192)  # 1000 cut the reply off mid-sentence (2026-10-13); 2500 before #274
+            # Strict (json_reply, #274): a JSON array of arrays of strings; anything else raises (and is logged below), never coerced
+            connections = parse_json_reply(response, caller="research.connections", expect=list)
+            if not all(isinstance(c, list) and all(isinstance(x, str) for x in c) for c in connections):
+                raise StructuredReplyError("research.connections: every entry must be an array of strings")
+            return connections
         except Exception as e:
             print(f"❌ Connection analysis error: {e}")
             return [[] for _ in analyses]
@@ -255,25 +263,20 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=1200)
-            themes_data = parse_json_reply(response)
-            
+            response = await self._call_google_ai(prompt, max_tokens=4096)
+            # Strict (json_reply, #274): every theme must carry every field, typed; nothing is defaulted
+            themes_data = parse_json_reply(response, caller="research.themes", required={"themes": list})
             themes = []
-            for theme_data in themes_data.get("themes", []):
-                theme = ThemeAnalysis(
-                    theme=theme_data.get("theme", ""),
-                    expansion_directives=theme_data.get("expansion_directives", ""),
-                    technical_depth=theme_data.get("technical_depth", "medium"),
-                    estimated_duration=theme_data.get("estimated_duration", 90),
-                    speaker_assignments=theme_data.get("speaker_assignments", ["host", "expert"]),
-                    key_concepts=theme_data.get("key_concepts", [])
-                )
-                themes.append(theme)
-            
+            for n, theme_data in enumerate(themes_data["themes"], 1):
+                theme_data = parse_json_reply(json.dumps(theme_data), caller=f"research.themes[{n}]", required=THEME_FIELDS)
+                themes.append(ThemeAnalysis(**{k: theme_data[k] for k in THEME_FIELDS}))
+            if not themes:
+                raise StructuredReplyError("research.themes: the reply has no themes")
             return themes
         except Exception as e:
-            print(f"❌ Theme extraction error: {e}")
-            return self._create_fallback_themes(topic)
+            # No placeholder themes (#274): a failed or unusable model reply fails the script, it is not written around.
+            print(f"❌ Theme extraction error: {type(e).__name__}")
+            raise
 
     async def _generate_theme_dialogue(
         self,
@@ -294,11 +297,12 @@ class EnhancedResearchService:
         )
         
         try:
-            response = await self._call_google_ai(prompt, max_tokens=1000)
+            response = await self._call_google_ai(prompt, max_tokens=4096)
             return response.strip()
         except Exception as e:
-            print(f"❌ Dialogue generation error: {e}")
-            return f"HOST: Let's explore {theme.theme}.\nEXPERT: This is a fascinating area of research with significant implications."
+            # No placeholder dialogue (#274): a failed or unusable model reply fails the script, it is not written around.
+            print(f"❌ Dialogue generation error: {type(e).__name__}")
+            raise
 
     async def _assemble_podcast_script(
         self,
@@ -442,70 +446,23 @@ Until next time, keep questioning, keep exploring, and keep pushing the boundari
         
         return hashtags[:10]  # Limit to 10 hashtags
 
-    async def _call_google_ai(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Call Google AI API with structured prompts"""
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-        
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": self.google_api_key
-        }
-        
-        data = {
-            "contents": [{
-                "parts": [{"text": prompt}]
-            }],
-            "generationConfig": {
-                "maxOutputTokens": max_tokens,
-                "temperature": 0.7,
-                # gemini-2.5-flash counts its hidden reasoning against maxOutputTokens; with it on, a 1500-token limit cut the
-                # JSON off mid-string (seen 2026-10-12). These calls extract structured text and need no reasoning.
-                "thinkingConfig": {"thinkingBudget": 0}
-            }
-        }
-        
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers, json=data) as response:
-                if response.status == 200:
-                    result = await response.json()
-                    return result["candidates"][0]["content"]["parts"][0]["text"]
-                else:
-                    raise Exception(f"Google AI API error: {response.status}")
+    async def _call_google_ai(self, prompt: str, max_tokens: int = 4096) -> str:
+        """One Gemini call (gemini_model.generate_rest): GEMINI_MODEL, temperature 0.7, the caller's explicit output limit, thinking off on a
+        2.x model and low on a 3.x model. A reply that is cut off, blocked or empty raises GeminiReplyError; nothing partial is returned.
+        (Hidden reasoning counts against maxOutputTokens: on 2.5 Flash, with thinking on, a 1500-token limit cut the JSON off mid-string,
+        2026-10-12.)"""
+        from gemini_model import generate_rest
+        return await asyncio.to_thread(generate_rest, prompt, self.google_api_key, caller="research_analysis", max_output_tokens=max_tokens,
+                                       temperature=0.7, thinking_budget_2x=0)
 
     def _validate_paper_analysis(self, analysis_data: dict) -> PaperAnalysis:
-        """Validate and create PaperAnalysis object"""
-        required_fields = [
-            "title", "summary", "key_findings", "methodology",
-            "implications", "related_work", "technical_complexity",
-            "suggested_questions", "keywords"
-        ]
-        
-        for field in required_fields:
-            if field not in analysis_data:
-                analysis_data[field] = self._get_default_value(field)
-        
-        # Add enhanced fields
-        analysis_data.setdefault("significance", "none stated")
-        analysis_data.setdefault("interdisciplinary_connections", [])
-        analysis_data.setdefault("practical_applications", [])
-        analysis_data.setdefault("future_research_directions", [])
-        
-        return PaperAnalysis(**analysis_data)
-
-    def _get_default_value(self, field: str) -> Any:
-        """Get default value for missing fields"""
-        defaults = {
-            "title": "Research Paper",
-            "summary": "Analysis not available",
-            "key_findings": [],
-            "methodology": "Not specified",
-            "implications": "Further research needed",
-            "related_work": "Context not available",
-            "technical_complexity": "medium",
-            "suggested_questions": [],
-            "keywords": []
-        }
-        return defaults.get(field, "")
+        """A PaperAnalysis from the model's object, strictly (#274, Codex review 6301014915): every field the prompt asks for must be there
+        and typed (lists of strings for the lists); a missing or wrongly typed field raises StructuredReplyError. Nothing is defaulted."""
+        data = parse_json_reply(json.dumps(analysis_data), caller="research.paper_analysis", required=PAPER_ANALYSIS_FIELDS)
+        for name, kind in PAPER_ANALYSIS_FIELDS.items():
+            if kind is list and not all(isinstance(x, str) for x in data[name]):
+                raise StructuredReplyError(f"research.paper_analysis: every item of {name!r} must be a string")
+        return PaperAnalysis(**{k: data[k] for k in PAPER_ANALYSIS_FIELDS})
 
     def _create_fallback_analysis(self, paper: ResearchSource) -> PaperAnalysis:
         """Create fallback analysis when AI processing fails"""

@@ -45,7 +45,8 @@ import named_work_check as nw
 import paper_confirmation as pc
 from models.podcast import PodcastRequest
 
-PRICE = {"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-pro": (1.25, 10.00)}  # USD per million tokens (list prices, 2026-10-06)
+# USD per million tokens (list prices; 2.5 read 2026-10-06; 3.8 Flash read 2026-12-09, through 2026-12-31, then (1.50, 7.50) from 2027-01-01)
+PRICE = {"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-pro": (1.25, 10.00), "gemini-3.8-flash": (0.75, 3.75)}
 SECRETS = {  # same names main.py loads at startup
     "PUBMED_API_KEY": "pubmed-api-key", "NASA_ADS_TOKEN": "nasa-ads-token", "ZENODO_API_KEY": "zenodo-api-key",
     "NEWS_API_KEY": "news-api-key", "YOUTUBE_API_KEY": "youtube-api-key", "CORE_API_KEY": "core-api-key",
@@ -88,47 +89,37 @@ class Ledger:
 
 
 def install_metering(ledger: Ledger, tag_ref: Dict[str, str]) -> None:
-    """Meter every Gemini call the research and generation code makes (the SDK path and the REST helper)."""
-    import google.generativeai as genai
-    import enhanced_research_service as ers
+    """Meter every Gemini call the research and generation code makes. Since #274 every Developer-API call goes through
+    gemini_model.rest_payload, which sends with ``requests.post``: the wrapper reserves the worst case before the request (input estimated
+    from the body, output = 2 x its maxOutputTokens, as Gemini 3.x can bill past the limit) and records the billed usage after."""
+    import requests
+    import enhanced_research_service as ers  # noqa: F401  (imported here so a patched module is in place before the run)
+    orig = requests.post
 
-    orig = genai.GenerativeModel.generate_content
-
-    def metered(self, contents, *a, **k):
-        gc = k.get("generation_config")
-        max_out = getattr(gc, "max_output_tokens", None) or 8192
-        ledger.guard(self.model_name, int(len(str(contents)) / 3) + 50, max_out)
-        r = orig(self, contents, *a, **k)
-        u = getattr(r, "usage_metadata", None)
-        if u is not None:
-            ledger.record(self.model_name, getattr(u, "prompt_token_count", 0) or 0,
-                          (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0), tag_ref.get("tag", ""))
-        else:  # no usage reported: charge the worst case rather than nothing
-            ledger.record(self.model_name, int(len(str(contents)) / 3), max_out, tag_ref.get("tag", "") + ":unmetered")
-        return r
-    genai.GenerativeModel.generate_content = metered
-
-    async def metered_rest(self, prompt: str, max_tokens: int = 1000) -> str:
-        import aiohttp
-        ledger.guard("gemini-2.5-flash", int(len(prompt) / 3) + 50, max_tokens + 1024)
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-        headers = {"Content-Type": "application/json", "x-goog-api-key": self.google_api_key}
-        data = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.7, "thinkingConfig": {"thinkingBudget": 0}}}  # must match enhanced_research_service._call_google_ai
+    def metered_post(url, *a, **k):
+        if "generativelanguage.googleapis.com" not in str(url):
+            return orig(url, *a, **k)
+        model = str(url).split("/models/")[1].split(":")[0]
+        body = k.get("json") or {}
+        max_out = (body.get("generationConfig") or {}).get("maxOutputTokens") or 65536
+        ledger.guard(model, int(len(json.dumps(body)) / 3) + 50, 2 * max_out)
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(url, headers=headers, json=data) as response:
-                    if response.status != 200:
-                        raise Exception(f"Google AI API error: {response.status}")
-                    result = await response.json()
-        except aiohttp.ClientConnectorError as e:
-            if os.environ.get("FIX1_ABORT_ON_CONNECTION_ERROR"):  # a run on a broken network measures nothing
-                print(f"ABORT: connection error to the Gemini API ({e}); stopping the run", flush=True)
+            r = orig(url, *a, **k)
+        except Exception as e:
+            if os.environ.get("FIX1_ABORT_ON_CONNECTION_ERROR") and "Connection" in type(e).__name__:  # a broken network measures nothing
+                print(f"ABORT: connection error to the Gemini API ({type(e).__name__}); stopping the run", flush=True)
                 os._exit(3)
             raise
-        u = result.get("usageMetadata", {})
-        ledger.record("gemini-2.5-flash", u.get("promptTokenCount", 0), (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0), tag_ref.get("tag", ""))
-        return result["candidates"][0]["content"]["parts"][0]["text"]
-    ers.EnhancedResearchService._call_google_ai = metered_rest
+        try:
+            u = (r.json() or {}).get("usageMetadata") or {}
+        except Exception:
+            u = {}
+        if u:
+            ledger.record(model, u.get("promptTokenCount", 0), (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0), tag_ref.get("tag", ""))
+        elif r.status_code == 200:  # no usage reported: charge the worst case rather than nothing
+            ledger.record(model, int(len(json.dumps(body)) / 3), 2 * max_out, tag_ref.get("tag", "") + ":unmetered")
+        return r
+    requests.post = metered_post
 
     raw_path = os.environ.get("FIX1_RAW_FAILS")  # keep the raw text of every model reply that fails to parse
     if raw_path:

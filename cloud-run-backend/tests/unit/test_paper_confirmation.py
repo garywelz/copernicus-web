@@ -594,9 +594,11 @@ def test_fewer_than_three_papers_left_fails_through_the_existing_path(monkeypatc
     assert e.value.dropped[0]["reason"] == "analysis_failed"
 
 
-def test_the_fallback_analysis_is_marked_failed():
+def test_an_unparseable_analysis_raises_instead_of_a_placeholder():
     import inspect, paper_processor
-    assert "analysis_failed=parse_failed" in inspect.getsource(paper_processor.analyze_paper_with_gemini)
+    src = inspect.getsource(paper_processor.analyze_paper_with_gemini)
+    # #274 (Codex review 6301014915): no placeholder analysis built from raw text; the strict decoder raises instead
+    assert "parse_failed" not in src and 'parse_json_reply(response_text, caller="paper_processor", required=PAPER_ANALYSIS_FIELDS)' in src
     assert paper_processor.PaperAnalysis("s", [], [], [], [], [], "", [], 0.5).analysis_failed is False
 
 
