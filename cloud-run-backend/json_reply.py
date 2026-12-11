@@ -10,7 +10,7 @@ an empty string or a wrongly typed value raises.
 """
 import json
 import re
-from typing import Any, Dict, Optional, Tuple, Type, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Type, Union
 
 _FENCE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\s*\n(.*)\n\s*```\s*$", re.DOTALL)
 
@@ -46,14 +46,32 @@ def parse_json_reply(text: str, caller: str = "model reply", expect: Optional[Ty
         expect = dict
     if expect is not None and not isinstance(data, expect):
         raise StructuredReplyError(f"{caller}: the reply is {_type_name(type(data))}, not {_type_name(expect)}")
-    for name, kind in (required or {}).items():
-        if name not in data:
-            raise StructuredReplyError(f"{caller}: the reply lacks the field {name!r}")
-        value = data[name]
-        if isinstance(value, bool) and not (kind is bool or (isinstance(kind, tuple) and bool in kind)):
-            raise StructuredReplyError(f"{caller}: the field {name!r} is true or false, not {_type_name(kind)}")
-        if not isinstance(value, kind):
-            raise StructuredReplyError(f"{caller}: the field {name!r} is {_type_name(type(value))}, not {_type_name(kind)}")
-        if isinstance(value, str) and not value.strip():
-            raise StructuredReplyError(f"{caller}: the field {name!r} is empty")
+    if required:
+        check_object(data, caller, required, what="the reply")
     return data
+
+
+def check_object(value: Any, caller: str, required: Dict[str, TypeSpec], empty_ok: Sequence[str] = (), what: str = "the entry") -> Dict[str, Any]:
+    """One decoded object (a whole reply, or one entry of a list in it) must be a JSON object with every required field, each of its type.
+    A string field must be non-empty unless it is named in ``empty_ok``. Anything else raises StructuredReplyError naming ``caller``.
+    Use it on EVERY entry of a list: one malformed entry fails the whole reply, never only that entry (Codex review 6301428832)."""
+    if not isinstance(value, dict):
+        raise StructuredReplyError(f"{caller}: {what} is {_type_name(type(value))}, not a JSON object")
+    for name, kind in required.items():
+        if name not in value:
+            raise StructuredReplyError(f"{caller}: {what} lacks the field {name!r}")
+        v = value[name]
+        if isinstance(v, bool) and not (kind is bool or (isinstance(kind, tuple) and bool in kind)):
+            raise StructuredReplyError(f"{caller}: the field {name!r} is true or false, not {_type_name(kind)}")
+        if not isinstance(v, kind):
+            raise StructuredReplyError(f"{caller}: the field {name!r} is {_type_name(type(v))}, not {_type_name(kind)}")
+        if isinstance(v, str) and not v.strip() and name not in empty_ok:
+            raise StructuredReplyError(f"{caller}: the field {name!r} is empty")
+    return value
+
+
+def check_string_list(values: Any, caller: str, name: str) -> List[str]:
+    """Every item of a list field must be a string; else StructuredReplyError."""
+    if not isinstance(values, list) or not all(isinstance(x, str) for x in values):
+        raise StructuredReplyError(f"{caller}: every item of {name!r} must be a string")
+    return values

@@ -307,10 +307,10 @@ def test_only_roster_b_non_anthropic_judges_are_used():
 
 def test_an_objection_both_judges_raise_holds_the_episode_and_one_judges_objection_goes_to_the_packet():
     rn = make_run([preprint(), registry_item(cs.PEER_REVIEWED, 2), registry_item(cs.PEER_REVIEWED, 3)])
-    a = {"objections": [{"sentence": "The preprint proves the Riemann Hypothesis for every L-function.", "kind": "claim_beyond_sources", "reason": "x"},
-                        {"sentence": "It was refereed by Annals.", "kind": "status_overstated", "reason": "y"},
-                        {"sentence": "A sentence that is not in the script at all, invented.", "kind": "other", "reason": "z"}]}
-    b = {"objections": [{"sentence": "The preprint proves the Riemann Hypothesis for every L-function", "kind": "status_overstated", "reason": "w"}]}
+    a = {"objections": [{"sentence": "The preprint proves the Riemann Hypothesis for every L-function.", "kind": "claim_beyond_sources", "reason": "x", "source": "P1"},
+                        {"sentence": "It was refereed by Annals.", "kind": "status_overstated", "reason": "y", "source": "P1"},
+                        {"sentence": "A sentence that is not in the script at all, invented.", "kind": "other", "reason": "z", "source": "P1"}]}
+    b = {"objections": [{"sentence": "The preprint proves the Riemann Hypothesis for every L-function", "kind": "status_overstated", "reason": "w", "source": "P1"}]}
     res = run(hr.referee(rn, SCRIPT, calls={"m1": fake(a), "m2": fake(b)}, sleep=lambda s: asyncio.sleep(0)))
     assert res.dropped == {"m1": 1, "m2": 0}
     assert [o["agreed"] for o in res.objections] == [True, False] and res.hold

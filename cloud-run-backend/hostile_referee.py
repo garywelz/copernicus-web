@@ -28,6 +28,11 @@ ROSTER_B = {"openai": "gpt-5.4-mini-2026-03-17", "anthropic": "claude-sonnet-5-5
             "triage": "gpt-5-mini-2025-08-07"}
 REFEREE_MEMBERS = (("openai", ROSTER_B["openai"]), ("google", ROSTER_B["google"]))     # non-Anthropic judges only
 HOLD_ON_AGREEMENT = True
+# Every judge must give a valid read (#274, Codex review 6301428832): fewer valid reads than this holds the episode. A failed or malformed read
+# is recorded in `errors` and never counts as a read, so it can never be taken for "no objections".
+MIN_VALID_READS = len(REFEREE_MEMBERS)
+# The fields of one objection, as the prompt asks for them; each must be there, a non-empty string (kind one of KINDS)
+OBJECTION_FIELDS = {"sentence": str, "kind": str, "reason": str, "source": str}
 MAX_SOURCE_CHARS = 24_000            # per source; a statement or passage longer than this is cut, and the prompt says so
 MAX_OUTPUT_TOKENS = 4096
 KINDS = ("claim_beyond_sources", "misattribution", "status_overstated", "number_wrong", "unsourced_history", "ai_claim_beyond_source",
@@ -89,6 +94,7 @@ class RefereeResult:
     members: List[str] = field(default_factory=list)
     advisory: bool = False                                             # a supplied script: the read informs the packet and never holds
     reads: int = 1                                                     # how many reads this result combines (two, for a generated script)
+    valid: Optional[List[str]] = None                                  # the judges whose read was valid (every read, when combined)
     first_read: Optional[Dict[str, Any]] = None                        # the read before the repair round, as a summary
     repair_rounds: int = 0
 
@@ -102,17 +108,25 @@ class RefereeResult:
         read the script. An advisory read (a supplied script, which Gary reviews in the packet) never holds (Gary, 2026-12-01)."""
         if self.advisory:
             return False
-        return bool(self.errors) or (HOLD_ON_AGREEMENT and bool(self.agreed))
+        return bool(self.errors) or len(self.valid_judges) < MIN_VALID_READS or (HOLD_ON_AGREEMENT and bool(self.agreed))
+
+    @property
+    def valid_judges(self) -> List[str]:
+        """The judges with a valid read. A record from before this field: the members without an error."""
+        if self.valid is not None:
+            return [m for m in self.valid if m not in self.errors]
+        return [m for m in self.members if m not in self.errors]
 
     def to_dict(self) -> Dict[str, Any]:
         return {"members": self.members, "objections": self.objections, "agreed": len(self.agreed), "dropped": self.dropped,
-                "errors": self.errors, "hold": self.hold, "advisory": self.advisory, "reads": self.reads,
+                "errors": self.errors, "valid": self.valid_judges, "hold": self.hold, "advisory": self.advisory, "reads": self.reads,
                 "first_read": self.first_read, "repair_rounds": self.repair_rounds}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "RefereeResult":
         return cls(objections=list(d.get("objections") or []), dropped=dict(d.get("dropped") or {}), errors=dict(d.get("errors") or {}),
                    members=list(d.get("members") or []), advisory=bool(d.get("advisory")), reads=int(d.get("reads") or 1),
+                   valid=list(d["valid"]) if isinstance(d.get("valid"), list) else None,
                    first_read=d.get("first_read"), repair_rounds=int(d.get("repair_rounds") or 0))
 
     def summary(self) -> Dict[str, Any]:
@@ -143,7 +157,9 @@ def combine(a: "RefereeResult", b: "RefereeResult") -> "RefereeResult":
         r["agreed"] = r["agreed_in"] == ["1", "2"]
     out.sort(key=lambda r: (not r["agreed"], -len(r["agreed_in"]), r["sentence"]))
     dropped = {m: a.dropped.get(m, 0) + b.dropped.get(m, 0) for m in set(a.dropped) | set(b.dropped)}
-    return RefereeResult(objections=out, dropped=dropped, errors={**a.errors, **b.errors}, members=a.members or b.members, reads=2)
+    valid = [m for m in a.valid_judges if m in b.valid_judges]          # a judge counts only if BOTH its reads were valid
+    return RefereeResult(objections=out, dropped=dropped, errors={**a.errors, **b.errors}, members=a.members or b.members, reads=2,
+                         valid=valid)
 
 
 def as_violations(result: "RefereeResult") -> List[Dict[str, Any]]:
@@ -162,20 +178,25 @@ def parse(reply: str, script: str) -> (List[Dict[str, Any]], int):
     """The objections in one reply whose sentence occurs in the script, and how many were dropped because it did not."""
     # Strict (json_reply, #274): a reply that is not a JSON object with an "objections" list raises, so the read is retried and then recorded
     # as an error (which holds the episode); it is never read as "no objections".
-    from json_reply import parse_json_reply
+    from json_reply import StructuredReplyError, parse_json_reply
     data = parse_json_reply(reply, caller="referee", required={"objections": list})
+    # Every entry is validated first (Codex review 6301428832): one malformed entry (not an object, a field missing or wrongly typed, a kind
+    # the prompt does not offer) fails the whole read. Only then are valid objections whose sentence is not in the script dropped and counted.
+    from json_reply import check_object
+    objections = []
+    for n, o in enumerate(data["objections"], 1):
+        check_object(o, f"referee: objection {n}", OBJECTION_FIELDS)
+        if o["kind"] not in KINDS:
+            raise StructuredReplyError(f"referee: objection {n}: the kind {o['kind'][:40]!r} is not one the prompt offers")
+        objections.append(o)
     flat_script = _flat(script)
     kept, dropped = [], 0
-    for o in data["objections"]:
-        if not isinstance(o, dict):
-            continue
-        s = str(o.get("sentence") or "").strip()
+    for o in objections:
+        s = o["sentence"].strip()
         if len(_flat(s)) < 12 or _flat(s) not in flat_script:
             dropped += 1
             continue
-        kind = str(o.get("kind") or "other")
-        kept.append({"sentence": s, "kind": kind if kind in KINDS else "other", "reason": str(o.get("reason") or "")[:400],
-                     "source": str(o.get("source") or "none")[:12]})
+        kept.append({"sentence": s, "kind": o["kind"], "reason": o["reason"][:400], "source": o["source"][:12]})
     return kept, dropped
 
 
@@ -220,6 +241,7 @@ async def referee(run, script: str, calls: Optional[Dict[str, LlmCall]] = None, 
                 else:
                     await sleep(2)
     result.objections = merge(per_model)
+    result.valid = [m for m in per_model if m not in result.errors]
     return result
 
 

@@ -1037,7 +1037,9 @@ Say that journal name in dialogue. Never say "published in PubMed" or "published
             structured_logger.info("Calling Google AI API model", model=GENERATOR_MODEL, temperature=TEMPERATURE,
                                   max_output_tokens=MAX_OUTPUT_TOKENS)
             reply = await asyncio.to_thread(generate_json_reply, prompt, google_key, GENERATOR_MODEL)
-            content = json.loads(reply)
+            # The same strict decoder as every other path (one optional code fence, nothing else), not a second plain json.loads
+            from gemini_generate import decode_episode
+            content = decode_episode(reply, "service.generate", keywords=True)
             structured_logger.info("Google AI API successful", model=GENERATOR_MODEL, reply_chars=len(reply))
 
         structured_logger.info("Content generated successfully",
@@ -2196,6 +2198,7 @@ Technical Quality: Ultra-high resolution. No text, words, or labels. Pure visual
                     'confirmation_stats': getattr(research_context, 'confirmation_stats', {}),
                     'relevance_scores': getattr(research_context, 'relevance_scores', {}),
                     'requested_pid': research_context.requested_pid,
+                    'research_fallbacks': list(getattr(research_context, 'fallbacks', []) or []),   # kept fallbacks, visible (#274)
                     'updated_at': datetime.utcnow().isoformat()
                 })
                 

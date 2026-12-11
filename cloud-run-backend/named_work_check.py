@@ -479,15 +479,23 @@ async def _extract(llm_call: LlmCall, label: str, text: str) -> List[Dict[str, A
     except Exception as e:
         raise NamingCheckUnavailable(f"named-work extraction failed: {type(e).__name__}: {e}")
     ms = _parse(raw)["mentions"]
+    from json_reply import check_object, check_string_list
     out = []
-    for m in ms:
-        if not isinstance(m, dict) or not (m.get("quote") or "").strip():
-            continue
-        yr = m.get("year")
-        out.append({"quote": str(m["quote"])[:200], "authors": [str(a) for a in (m.get("authors") or [])][:6],
-                    "year": int(yr) if isinstance(yr, (int, float)) or (isinstance(yr, str) and yr.isdigit()) else None,
-                    "title_words": [str(w) for w in (m.get("title_words") or [])][:12], "where": label})
+    try:   # every mention, typed; one malformed mention fails the whole extraction (Codex review 6301428832), none is skipped
+        for n, m in enumerate(ms, 1):
+            caller = f"named-work extraction: mention {n}"
+            check_object(m, caller, MENTION_FIELDS)
+            check_string_list(m["authors"], caller, "authors")
+            check_string_list(m["title_words"], caller, "title_words")
+            out.append({"quote": m["quote"].strip()[:200], "authors": m["authors"][:6], "year": int(m["year"]) if m["year"] is not None else None,
+                        "title_words": m["title_words"][:12], "where": label})
+    except ValueError as e:
+        raise NamingCheckUnavailable(f"named-work extraction returned an unparseable answer: {e}", raw)
     return out
+
+
+# One mention, as the prompt asks for it: year an integer or null
+MENTION_FIELDS = {"quote": str, "authors": list, "year": (int, type(None)), "title_words": list}
 
 
 # The episode's own topic is not a work: a host who says 'today we're exploring "<the topic>"' has quoted the question, not a paper.

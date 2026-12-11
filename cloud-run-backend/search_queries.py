@@ -13,10 +13,13 @@ the topic words. Nothing here calls arXiv or knows about Firestore; ``llm_call``
 """
 from __future__ import annotations
 
+import logging
 import re
-from typing import Awaitable, Callable, Iterable, List, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence
 
-from json_reply import parse_json_reply
+from json_reply import StructuredReplyError, parse_json_reply
+
+logger = logging.getLogger(__name__)
 
 LlmCall = Callable[[str, str], Awaitable[str]]  # (system, user) -> JSON text
 
@@ -78,18 +81,37 @@ def valid_queries(candidates: Iterable[object], n: int = MAX_FOCUSED_QUERIES) ->
     return out[:n]
 
 
-async def focused_queries(topic: str, llm_call: Optional[LlmCall] = None, n: int = MAX_FOCUSED_QUERIES) -> List[str]:
-    """Up to n valid focused queries for the topic: the model's, else the deterministic fallback. Never raises."""
+def parse_queries(raw: str, n: int = MAX_FOCUSED_QUERIES) -> List[str]:
+    """The model's queries, strictly (#274, Codex review 6301428832): a JSON object whose "queries" list holds 1 to n distinct strings, each
+    a valid focused query. One invalid element rejects the whole list (StructuredReplyError); nothing is filtered out element by element."""
+    items = parse_json_reply(raw, caller="focused queries", required={"queries": list})["queries"]
+    if not 1 <= len(items) <= n:
+        raise StructuredReplyError(f"focused queries: the reply has {len(items)} queries, not 1 to {n}")
+    out: List[str] = []
+    for i, q in enumerate(items, 1):
+        if not isinstance(q, str) or not VALID_QUERY.match(q.strip()):
+            raise StructuredReplyError(f"focused queries: query {i} is not a valid focused query")
+        if q.strip().lower() in [x.lower() for x in out]:
+            raise StructuredReplyError(f"focused queries: query {i} repeats an earlier one")
+        out.append(q.strip())
+    return out
+
+
+async def focused_queries(topic: str, llm_call: Optional[LlmCall] = None, n: int = MAX_FOCUSED_QUERIES,
+                          trace: Optional[List[Dict[str, Any]]] = None, caller: str = "research.focused_queries") -> List[str]:
+    """Up to n valid focused queries for the topic. With a model: its queries, validated as a whole (parse_queries). If the call fails or
+    the reply is invalid, the deterministic queries are used: a kept fallback that is never silent. It logs a WARNING naming the caller and
+    the reason and appends a record to ``trace`` (written to the job as research_fallbacks). Without a model the deterministic queries are
+    the plan, not a fallback, and nothing is recorded."""
     if llm_call is not None:
         try:
             raw = await llm_call(SYSTEM, INSTRUCTIONS.format(n=n) + f"\n\nRESEARCH QUESTION:\n{topic}")
-            data = parse_json_reply(raw)
-            items = data.get("queries") if isinstance(data, dict) else None
-            queries = valid_queries(items if isinstance(items, list) else [], n)
-            if queries:
-                return queries
-        except Exception:
-            pass
+            return parse_queries(raw, n)
+        except Exception as e:  # noqa: BLE001 - every failure takes the recorded fallback below
+            reason = f"{type(e).__name__}: {str(e)[:200]}"
+            logger.warning("%s: the model's focused queries failed (%s); using deterministic queries", caller, reason)
+            if trace is not None:
+                trace.append({"stage": "focused_queries", "caller": caller, "fallback": "deterministic_queries", "reason": reason})
     return valid_queries(fallback_queries(topic, n), n)
 
 

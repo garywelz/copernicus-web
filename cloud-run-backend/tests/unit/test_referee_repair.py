@@ -43,7 +43,7 @@ def judges(*reads):
     return {"m1": make(0), "m2": make(1)}
 
 
-OBJ = [{"sentence": "The release proves every conjecture in the field so far today.", "kind": "claim_beyond_sources", "reason": "no source says so"}]
+OBJ = [{"sentence": "The release proves every conjecture in the field so far today.", "kind": "claim_beyond_sources", "reason": "no source says so", "source": "P1"}]
 
 
 def bad_trust():
@@ -58,8 +58,8 @@ def test_an_objection_both_judges_raise_is_repaired_once_and_the_repaired_script
 
 
 def test_an_agreed_objection_that_remains_after_the_repair_holds_the_episode():
-    gen, writer, _ = generate(FixingWriter(bad_trust()), referee_calls=judges((OBJ, OBJ), ([{"sentence": gen_sentence(), "kind": "other", "reason": "x"}],
-                                                                                        [{"sentence": gen_sentence(), "kind": "other", "reason": "y"}])))
+    gen, writer, _ = generate(FixingWriter(bad_trust()), referee_calls=judges((OBJ, OBJ), ([{"sentence": gen_sentence(), "kind": "other", "reason": "x", "source": "none"}],
+                                                                                        [{"sentence": gen_sentence(), "kind": "other", "reason": "y", "source": "none"}])))
     assert gen.referee_repair_rounds == 1 and gen.referee["hold"] is True and gen.referee["agreed"] == 1
 
 

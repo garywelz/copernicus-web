@@ -59,8 +59,9 @@ def parse_reply(payload: Dict[str, Any]) -> str:
         text = reply_text(payload)
     except GeminiReplyError as e:
         raise ModelReplyError(str(e))
-    decode_episode(text, "gemini_generate", keywords=True)
-    return text
+    # The decoded episode, written back as plain JSON: a fenced reply the decoder accepts is accepted by every caller, including one that
+    # reads the result with json.loads (Codex review 6301428832)
+    return json.dumps(decode_episode(text, "gemini_generate", keywords=True), ensure_ascii=False)
 
 
 EPISODE_FIELDS = {"title": str, "script": str, "description": str}

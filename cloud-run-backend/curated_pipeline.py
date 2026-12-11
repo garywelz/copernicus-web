@@ -219,14 +219,17 @@ async def _generate(request, research_context, check_llm, writer_llm, job_id, on
             viol = hostile_referee.as_violations(first)
             reject([{"attempt": state["checks"], "check": "referee", "kind": "agreed_objection", "sentence": v["find"]} for v in viol])
             by, lost = csr.locate(viol, builder.sections)
-            repaired = []
+            repaired, refused = [], []
             for key, vs in by.items():
                 section = next(s for s in plan if s.key == key)
                 new = await builder.repair_section(section, builder.sections[key], vs)
                 if new is not None:
                     builder.sections[key] = new
                     repaired.append(key)
-            builder.trace.append({"stage": "referee_repair", "agreed": len(viol), "repaired": repaired, "unlocated": len(lost)})
+                else:
+                    refused.append(key)   # an unusable revision (not the JSON asked for, or it lost passing sentences): recorded (#274)
+            builder.trace.append({"stage": "referee_repair", "agreed": len(viol), "repaired": repaired, "refused": refused,
+                                  "unlocated": len(lost)})
             if repaired:
                 after = await builder.violations_of(builder.sections)
                 if after:

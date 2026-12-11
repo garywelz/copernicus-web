@@ -77,12 +77,24 @@ def test_nothing_to_check_makes_no_model_call():
 
 
 def test_the_code_not_the_model_decides_what_counts():
+    # Well-formed entries the code does not count are not counted, and the count is visible (not_counted)
     reply = [item("A sentence the model invented that is not in the script at all.", reason="x"),     # not in the script
              item(EP8_SENTENCES[1], pid="P9"),                                                         # a paper it was not given
-             item(EP8_SENTENCES[1], verdict="maybe"),                                                  # not a verdict
-             "not a dict", item("short", pid="P1")]
+             item("short", pid="P1")]
     res = run(ac.check_attributions(EP8_SCRIPT, [MATHLIB], llm_returning(reply)))
-    assert res.checked == [] and res.passed
+    assert res.checked == [] and res.passed and res.not_counted == 3 and res.summary()["not_counted"] == 3
+
+
+@pytest.mark.parametrize("bad, why", [("not a dict", "entry 2: the entry is a string, not a JSON object"),
+                                      ({"quote": "q", "pid": "P1", "verdict": "maybe", "reason": ""}, "entry 2: the verdict"),
+                                      ({"quote": "q", "pid": "P1", "reason": ""}, "entry 2: the entry lacks the field 'verdict'"),
+                                      ({"quote": "q", "pid": 1, "verdict": "supported", "reason": ""}, "the field 'pid' is a number")])
+def test_one_malformed_entry_fails_the_whole_answer(bad, why):
+    """#274 (Codex review 6301428832): a malformed entry is never skipped (which could turn an unsupported claim into a pass)."""
+    reply = [item(EP8_SENTENCES[1]), bad]
+    with pytest.raises(ac.AttributionCheckUnavailable) as e:
+        run(ac.check_attributions(EP8_SCRIPT, [MATHLIB], llm_returning(reply)))
+    assert why in str(e.value)
 
 
 def test_quotes_match_across_whitespace_and_case():
