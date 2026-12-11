@@ -1,3 +1,5 @@
+> **Note (2026-12-10):** `add_llm_sources.py` now reads `GOOGLE_AI_API_KEY` (PR #310). The `GEMINI_API_KEY` secret referenced below is disabled.
+
 # LLM Citation Generation Test Results
 
 **Date:** January 8, 2025
