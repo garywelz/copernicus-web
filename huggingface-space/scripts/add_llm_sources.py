@@ -37,7 +37,7 @@ def get_gemini_api_key():
         try:
             client = secretmanager.SecretManagerServiceClient()
             project_id = "regal-scholar-453620-r7"
-            secret_id = "GEMINI_API_KEY"  # Adjust if your secret has a different name
+            secret_id = "GOOGLE_AI_API_KEY"  # the secret the podcast service reads
             name = f"projects/{project_id}/secrets/{secret_id}/versions/latest"
             response = client.access_secret_version(request={"name": name})
             api_key = response.payload.data.decode("UTF-8")
@@ -47,7 +47,7 @@ def get_gemini_api_key():
             print("   Falling back to environment variable...")
     
     # Fallback to environment variable
-    api_key = os.getenv('GEMINI_API_KEY')
+    api_key = os.getenv('GOOGLE_AI_API_KEY')
     if api_key:
         return api_key
     
